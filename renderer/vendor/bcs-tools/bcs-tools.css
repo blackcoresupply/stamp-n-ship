@@ -1,0 +1,71 @@
+/* "More tools from Blackcore Supply". INKDIAL UI tokens (brand/inkdial-ui.md), self-contained:
+   every colour has a fallback, so it looks the same in any host. Motion is slow on purpose. */
+.bcs-tools {
+  --bcs-tools-black: #0A0A0C; --bcs-tools-panel: #121316; --bcs-tools-panel2: #1B1C20; --bcs-tools-line: #26272A;
+  --bcs-tools-ink: #F2F2F0; --bcs-tools-ink2: #B9BAB6; --bcs-tools-ink3: #9A9C97; --bcs-tools-control: #7C7E7A;
+  --bcs-tools-ease: cubic-bezier(.2, .8, .2, 1);
+  --bcs-tools-slow: 520ms;
+  font-family: Archivo, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--bcs-tools-ink2);
+  z-index: 50;
+}
+.bcs-tools--corner { position: fixed; right: 16px; bottom: 16px; }
+.bcs-tools--inline { position: relative; display: inline-block; }
+
+.bcs-tools__toggle {
+  display: inline-flex; align-items: center; gap: 0; height: 44px; padding: 0 10px;
+  background: var(--bcs-tools-panel); color: var(--bcs-tools-ink); border: 1px solid var(--bcs-tools-line); border-radius: 22px;
+  font-family: inherit; font-weight: 700; font-size: 14px; line-height: 20px; cursor: pointer;
+  transition: gap var(--bcs-tools-slow) var(--bcs-tools-ease), padding var(--bcs-tools-slow) var(--bcs-tools-ease), border-color var(--bcs-tools-slow) var(--bcs-tools-ease), background var(--bcs-tools-slow) var(--bcs-tools-ease);
+}
+.bcs-tools__toggle:focus-visible { outline: 2px solid var(--bcs-tools-ink); outline-offset: 2px; }
+.bcs-tools--inline .bcs-tools__toggle, .bcs-tools[data-open=true] .bcs-tools__toggle, .bcs-tools:hover .bcs-tools__toggle { gap: 10px; padding: 0 16px 0 10px; }
+.bcs-tools[data-open=true] .bcs-tools__toggle, .bcs-tools__toggle:hover { border-color: var(--bcs-tools-control); background: var(--bcs-tools-panel2); }
+
+.bcs-tools__mark { display: inline-flex; width: 24px; height: 24px; }
+.bcs-tools__mark svg { width: 100%; height: 100%; overflow: visible; }
+.bcs-tools__mark-top, .bcs-tools__mark-bottom { transform-box: fill-box; transform-origin: center; transition: transform var(--bcs-tools-slow) var(--bcs-tools-ease); }
+.bcs-tools:hover .bcs-tools__mark-top, .bcs-tools[data-open=true] .bcs-tools__mark-top { transform: translateY(-34px) rotate(-8deg); }
+.bcs-tools:hover .bcs-tools__mark-bottom, .bcs-tools[data-open=true] .bcs-tools__mark-bottom { transform: translateY(34px); }
+
+/* In the corner the label folds away to the mark alone, and slides out on hover or open. It stays in
+   the accessibility tree either way, so the button always has its name. */
+.bcs-tools__label { white-space: nowrap; overflow: hidden; }
+.bcs-tools--corner .bcs-tools__label { max-width: 0; opacity: 0; transition: max-width var(--bcs-tools-slow) var(--bcs-tools-ease), opacity var(--bcs-tools-slow) var(--bcs-tools-ease); }
+.bcs-tools--corner:hover .bcs-tools__label, .bcs-tools--corner[data-open=true] .bcs-tools__label, .bcs-tools--corner .bcs-tools__toggle:focus-visible .bcs-tools__label { max-width: 300px; opacity: 1; }
+
+.bcs-tools__panel {
+  position: absolute; right: 0; bottom: calc(100% + 8px); width: min(340px, calc(100vw - 32px));
+  background: var(--bcs-tools-panel); border: 1px solid var(--bcs-tools-line); border-radius: 8px; padding: 8px;
+  opacity: 0; visibility: hidden; transform: translateY(12px) scale(.96); transform-origin: bottom right;
+  transition: opacity var(--bcs-tools-slow) var(--bcs-tools-ease), transform var(--bcs-tools-slow) var(--bcs-tools-ease), visibility 0s linear var(--bcs-tools-slow);
+}
+.bcs-tools--inline .bcs-tools__panel { left: 0; right: auto; transform-origin: bottom left; }
+.bcs-tools[data-open=true] .bcs-tools__panel { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+
+.bcs-tools__list { list-style: none; margin: 0; padding: 0; }
+.bcs-tools__item { opacity: 0; transform: translateY(6px); transition: opacity var(--bcs-tools-slow) var(--bcs-tools-ease), transform var(--bcs-tools-slow) var(--bcs-tools-ease); }
+.bcs-tools[data-open=true] .bcs-tools__item { opacity: 1; transform: none; }
+.bcs-tools[data-open=true] .bcs-tools__item:nth-child(2) { transition-delay: 70ms; }
+.bcs-tools[data-open=true] .bcs-tools__item:nth-child(3) { transition-delay: 140ms; }
+.bcs-tools[data-open=true] .bcs-tools__item:nth-child(4) { transition-delay: 210ms; }
+.bcs-tools[data-open=true] .bcs-tools__item:nth-child(n+5) { transition-delay: 280ms; }
+
+.bcs-tools__link { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 4px; color: var(--bcs-tools-ink2); text-decoration: none; }
+.bcs-tools__link:hover { background: var(--bcs-tools-panel2); color: var(--bcs-tools-ink); }
+.bcs-tools__link:focus-visible { outline: 2px solid var(--bcs-tools-ink); outline-offset: -2px; }
+.bcs-tools__icon { flex: none; display: inline-flex; width: 40px; height: 40px; }
+.bcs-tools__icon svg { width: 100%; height: 100%; }
+.bcs-tools__text { display: flex; flex-direction: column; min-width: 0; }
+.bcs-tools__name { color: var(--bcs-tools-ink); font-weight: 700; font-size: 15px; line-height: 22px; }
+.bcs-tools__soon { margin-left: 4px; padding: 0 6px; border: 1px solid var(--bcs-tools-control); border-radius: 4px; color: var(--bcs-tools-ink3); font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.bcs-tools__pitch { color: var(--bcs-tools-ink2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bcs-tools *, .bcs-tools *::before, .bcs-tools *::after { transition-duration: 0s !important; transition-delay: 0s !important; }
+  .bcs-tools:hover .bcs-tools__mark-top, .bcs-tools[data-open=true] .bcs-tools__mark-top,
+  .bcs-tools:hover .bcs-tools__mark-bottom, .bcs-tools[data-open=true] .bcs-tools__mark-bottom { transform: none; }
+}
+@media print { .bcs-tools { display: none; } }

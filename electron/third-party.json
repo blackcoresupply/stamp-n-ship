@@ -1,0 +1,42 @@
+[
+  {
+    "name": "@pdf-lib/standard-fonts",
+    "version": "1.0.0",
+    "license": "MIT"
+  },
+  {
+    "name": "@pdf-lib/upng",
+    "version": "1.0.1",
+    "license": "MIT"
+  },
+  {
+    "name": "better-sqlite3",
+    "version": "13.2.0",
+    "license": "MIT"
+  },
+  {
+    "name": "node-addon-api",
+    "version": "8.9.2",
+    "license": "MIT"
+  },
+  {
+    "name": "pako",
+    "version": "1.0.11",
+    "license": "(MIT AND Zlib)"
+  },
+  {
+    "name": "pdf-lib",
+    "version": "1.17.1",
+    "license": "MIT"
+  },
+  {
+    "name": "pdfjs-dist",
+    "version": "4.10.38",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "tslib",
+    "version": "1.14.1",
+    "license": "0BSD"
+  }
+]

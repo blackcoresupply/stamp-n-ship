@@ -1,0 +1,188 @@
+{
+  "name": "stamp-n-ship",
+  "version": "0.4.0",
+  "description": "Stamp'n'Ship: desktop app that stamps marketplace envelopes (Cardmarket) with online postage from your own local stamp inventory, and logs every shipment.",
+  "keywords": [
+    "cardmarket",
+    "postage",
+    "stamps",
+    "shipping",
+    "tcg",
+    "electron",
+    "pdf"
+  ],
+  "license": "MIT",
+  "homepage": "https://github.com/blackcoresupply/stamp-n-ship",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/blackcoresupply/stamp-n-ship.git"
+  },
+  "bugs": {
+    "url": "https://github.com/blackcoresupply/stamp-n-ship/issues"
+  },
+  "author": "Blackcore Supply",
+  "main": "electron/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "npm run test:pdf && npm run test:crop && npm run test:pixels && npm run test:flow && npm run test:migrate && npm run test:addresses && npm run test:modeb && npm run test:modea && npm run test:site && npm run test:staging && npm run test:ledger && npm run test:sdcode && npm run test:reports && npm run test:upgrade && npm run test:audit5 && npm run test:dryrun && npm run test:folders && npm run test:updates",
+    "test:pdf": "node tools/test-e2e.mjs",
+    "test:crop": "node tools/test-crop.mjs",
+    "test:pixels": "node tools/test-pixels.mjs",
+    "test:flow": "node tools/electron-node.mjs tools/test-flow.mjs",
+    "test:migrate": "node tools/electron-node.mjs tools/test-migrate.mjs",
+    "test:addresses": "node tools/electron-node.mjs tools/test-addresses.mjs",
+    "test:modeb": "node tools/electron-node.mjs tools/test-modeb.mjs",
+    "test:modea": "node tools/electron-node.mjs tools/test-modea.mjs",
+    "test:site": "node tools/test-site.mjs",
+    "test:staging": "node tools/electron-node.mjs tools/test-staging.mjs",
+    "test:ledger": "node tools/electron-node.mjs tools/test-ledger.mjs",
+    "test:sdcode": "node tools/test-sdcode.mjs",
+    "test:reports": "node tools/electron-node.mjs tools/test-reports.mjs",
+    "test:upgrade": "node tools/electron-node.mjs tools/test-upgrade.mjs",
+    "test:audit5": "node tools/electron-node.mjs tools/test-audit5.mjs",
+    "test:dryrun": "node tools/electron-node.mjs tools/test-dryrun.mjs",
+    "test:folders": "node tools/electron-node.mjs tools/test-folders.mjs",
+    "test:updates": "node tools/test-updates.mjs",
+    "test:ui": "node tools/test-ui.mjs",
+    "test:instance": "node tools/test-instance.mjs",
+    "test:all": "npm test && npm run test:ui",
+    "fixtures": "node tools/make-envelope-fixtures.mjs && node tools/make-stamp-fixtures.mjs && node tools/make-adversarial-fixtures.mjs && node tools/make-encoded-fixtures.mjs",
+    "postinstall": "electron-rebuild -f -w better-sqlite3 || echo 'rebuild skipped'",
+    "dist": "electron-builder --mac",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win --x64",
+    "dist:all": "npm run dist:mac && npm run dist:win",
+    "release": "node tools/release.mjs",
+    "verify-release": "node tools/verify-release.mjs",
+    "dist:linux": "electron-builder --linux"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38"
+  },
+  "devDependencies": {
+    "@electron/rebuild": "^4.2.1",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.stampnship.app",
+    "productName": "Stamp'n'Ship",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**/*",
+      "renderer/**/*",
+      "package.json",
+      "node_modules/**/*",
+      "!node_modules/@napi-rs/**/*",
+      "!node_modules/better-sqlite3/{src,deps,docs,benchmark,test}/**/*"
+    ],
+    "asarUnpack": [
+      "**/*.node"
+    ],
+    "artifactName": "stamp-n-ship-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": [
+        "dir",
+        "dmg"
+      ],
+      "category": "public.app-category.business",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "icon": "build/icon.icns"
+    },
+    "win": {
+      "target": [
+        "dir",
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Stamp'n'Ship"
+    },
+    "linux": {
+      "target": [
+        "dir"
+      ],
+      "icon": "build/icon.png",
+      "category": "Office"
+    },
+    "extraResources": [
+      {
+        "from": "LICENSE",
+        "to": "licenses/stampnship-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/electron/dist/LICENSE",
+        "to": "licenses/electron-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/electron/dist/LICENSES.chromium.html",
+        "to": "licenses/LICENSES.chromium.html"
+      },
+      {
+        "from": "node_modules/pdfjs-dist/LICENSE",
+        "to": "licenses/pdfjs-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/pdfjs-dist/standard_fonts/LICENSE_FOXIT",
+        "to": "licenses/pdfjs-LICENSE_FOXIT.txt"
+      },
+      {
+        "from": "node_modules/pdfjs-dist/standard_fonts/LICENSE_LIBERATION",
+        "to": "licenses/pdfjs-LICENSE_LIBERATION.txt"
+      },
+      {
+        "from": "node_modules/pdfjs-dist/cmaps/LICENSE",
+        "to": "licenses/pdfjs-cmaps-LICENSE.txt"
+      },
+      {
+        "from": "renderer/assets/fonts/OFL-Archivo.txt",
+        "to": "licenses/archivo-OFL.txt"
+      },
+      {
+        "from": "node_modules/pdf-lib/LICENSE.md",
+        "to": "licenses/pdf-lib-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/better-sqlite3/LICENSE",
+        "to": "licenses/better-sqlite3-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/node-addon-api/LICENSE.md",
+        "to": "licenses/node-addon-api-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/pako/LICENSE",
+        "to": "licenses/pako-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/tslib/LICENSE.txt",
+        "to": "licenses/tslib-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/@pdf-lib/standard-fonts/LICENSE.md",
+        "to": "licenses/pdf-lib-standard-fonts-LICENSE.txt"
+      },
+      {
+        "from": "node_modules/@pdf-lib/upng/LICENSE",
+        "to": "licenses/pdf-lib-upng-LICENSE.txt"
+      }
+    ],
+    "npmRebuild": false,
+    "publish": null,
+    "afterPack": "build/after-pack.cjs"
+  }
+}

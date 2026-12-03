@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:;">
+<title>Stamp’n’ship</title>
+<link rel="stylesheet" href="vendor/bcs-tools/bcs-tools.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="intro">
+
+<!-- inline symbols: the mark (envelope + stamp, v0.3.0 proportions) and nav icons -->
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <defs>
+    <mask id="mkEnv" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect x="40" y="186" width="400" height="296" rx="26" fill="#fff"/>
+      <rect x="262" y="14" width="252" height="252" rx="10" fill="#000"/>
+      <path d="M40 204L240 354L440 204" fill="none" stroke="#000" stroke-width="22" stroke-linejoin="round"/>
+    </mask>
+    <mask id="mkStamp" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+      <rect x="284" y="36" width="208" height="208" rx="3" fill="#fff"/>
+      <g fill="#000">
+        <circle cx="304.8" cy="36" r="11"/><circle cx="346.4" cy="36" r="11"/><circle cx="388" cy="36" r="11"/><circle cx="429.6" cy="36" r="11"/><circle cx="471.2" cy="36" r="11"/>
+        <circle cx="304.8" cy="244" r="11"/><circle cx="346.4" cy="244" r="11"/><circle cx="388" cy="244" r="11"/><circle cx="429.6" cy="244" r="11"/><circle cx="471.2" cy="244" r="11"/>
+        <circle cx="284" cy="56.8" r="11"/><circle cx="284" cy="98.4" r="11"/><circle cx="284" cy="181.6" r="11"/><circle cx="284" cy="223.2" r="11"/>
+        <circle cx="492" cy="56.8" r="11"/><circle cx="492" cy="98.4" r="11"/><circle cx="492" cy="181.6" r="11"/><circle cx="492" cy="223.2" r="11"/>
+      </g>
+      <rect class="core" x="284" y="119.2" width="208" height="41.6" fill="#000"/>
+    </mask>
+    <symbol id="i-dash" viewBox="0 0 20 20"><path d="M3 3h6v8H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 13h6v4H3z"/></symbol>
+    <symbol id="i-new" viewBox="0 0 20 20"><path d="M2.5 5.5h11v10h-11zM2.5 5.5l5.5 4.5 5.5-4.5M16 2v6M13 5h6"/></symbol>
+    <symbol id="i-stamp" viewBox="0 0 20 20"><path d="M4 3h12v14H4zM4 8.5h12M4 11.5h12"/></symbol>
+    <symbol id="i-ship" viewBox="0 0 20 20"><path d="M3 4h14M3 8h14M3 12h8M3 16h5M12.5 14l2 2 3.5-4"/></symbol>
+    <symbol id="i-addr" viewBox="0 0 20 20"><path d="M10 18s6-5.2 6-10A6 6 0 0 0 4 8c0 4.8 6 10 6 10zM10 10.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></symbol>
+    <symbol id="i-rep" viewBox="0 0 20 20"><path d="M3 17h14M5 14V9M9 14V5M13 14v-3M17 14V7"/></symbol>
+    <symbol id="i-upd" viewBox="0 0 20 20"><path d="M10 3v9M6 8l4 4 4-4M4 16h12"/></symbol>
+    <symbol id="i-shop" viewBox="0 0 20 20"><path d="M4 7h12l-1 10H5zM7 7V5a3 3 0 0 1 6 0v2"/></symbol>
+    <symbol id="i-supplies" viewBox="0 0 20 20"><path d="M5 3h10v14H5zM8 7h4M8 10h4"/></symbol>
+    <symbol id="i-tools" viewBox="0 0 20 20"><path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z"/></symbol>
+    <symbol id="i-community" viewBox="0 0 20 20"><path d="M3 5h14v8H9l-4 3v-3H3z"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 20 20"><path d="M5 10h10M11 6l4 4-4 4"/></symbol>
+    <symbol id="i-set" viewBox="0 0 20 20"><path d="M3 5h8M15 5h2M3 10h2M9 10h8M3 15h10M11 3v4M5 8v4M13 13v4"/></symbol>
+  </defs>
+</svg>
+
+<!-- FIRST LAUNCH: terms -->
+<div id="terms" class="terms hidden" role="dialog" aria-modal="true" aria-labelledby="termsTitle">
+  <div class="terms-card">
+    <svg class="mark big" viewBox="0 0 512 512" aria-hidden="true">
+      <rect class="env" width="512" height="512" mask="url(#mkEnv)"/>
+      <g class="stamp"><rect width="512" height="512" mask="url(#mkStamp)"/></g>
+    </svg>
+    <div class="label">Stamp’n’ship <span id="termsVersion"></span></div>
+    <h1 id="termsTitle">Before you start</h1>
+    <ul class="points">
+      <li><b>Your data stays on this computer.</b> Stamps, shipments and addresses live in a local database and never leave this computer.</li>
+      <li><b>Your postage, used once, checked by you.</b> You buy the postage yourself, for your own letters. Each stamp is used once. You check that the postage matches each letter’s weight and destination.</li>
+      <li><b>One computer.</b> Keep your stamps on one computer. Don’t import the same sheet on another computer: the app can’t see what another computer printed.</li>
+      <li><b>Free software, MIT licence.</b> Made by Blackcore Supply. Not affiliated with La Poste or Cardmarket.</li>
+    </ul>
+    <div class="terms-text" id="termsText" tabindex="0" role="region" aria-label="Terms of use"></div>
+    <div class="terms-foot">
+      <button class="quiet" data-doc="privacy">Privacy</button>
+      <button class="quiet" data-doc="licences">Licences</button>
+      <span class="spacer"></span>
+      <span class="consent">Using the app means you accept these terms.</span>
+      <button id="termsQuit" class="quiet">Quit</button>
+      <button id="termsAccept" class="primary">Accept and continue</button>
+    </div>
+  </div>
+</div>
+
+<div id="firstrun" class="terms firstrun hidden" role="dialog" aria-modal="true" aria-labelledby="frTitle"></div>
+
+<div class="app">
+  <!-- SIDE RAIL -->
+  <aside class="rail">
+    <div class="drag"></div>
+    <button class="logo" id="logoHome" aria-label="Stamp’n’ship, go to Dashboard">
+      <svg class="mark" viewBox="0 0 512 512" aria-hidden="true">
+        <rect class="env" width="512" height="512" mask="url(#mkEnv)"/>
+        <g class="stamp"><rect width="512" height="512" mask="url(#mkStamp)"/></g>
+      </svg>
+      <img class="word" src="assets/wordmark.svg" alt="">
+    </button>
+    <button class="byline" id="railBcs" title="Opens blackcoresupply.com"><svg class="bcsmark" viewBox="0 0 400 400" aria-hidden="true"><path fill="currentColor" d="M0 160V68A68 68 0 0 1 68 0H332A68 68 0 0 1 400 68V160ZM0 240H400V332A68 68 0 0 1 332 400H68A68 68 0 0 1 0 332Z"/></svg><span>by <b>Blackcore Supply</b></span></button>
+    <nav id="nav" aria-label="Main">
+      <span class="marker" aria-hidden="true"></span>
+      <button data-view="dashboard" class="active"><svg><use href="#i-dash"/></svg>Dashboard</button>
+      <button data-view="new"><svg><use href="#i-new"/></svg>New shipment<span class="count" id="queueCount"></span></button>
+      <button data-view="inventory"><svg><use href="#i-stamp"/></svg>Stamp inventory</button>
+      <button data-view="shipments"><svg><use href="#i-ship"/></svg>Shipments</button>
+      <button data-view="addresses"><svg><use href="#i-addr"/></svg>Return addresses</button>
+      <button data-view="reports"><svg><use href="#i-rep"/></svg>Reports</button>
+      <button data-view="updates"><svg><use href="#i-upd"/></svg>Updates<span class="count upd hidden" id="updBadge" aria-label="Update available">New</span></button>
+      <button data-view="settings"><svg><use href="#i-set"/></svg>Settings</button>
+    </nav>
+    <div class="spacer"></div>
+    <nav class="bcslinks" aria-label="Blackcore Supply">
+      <div class="label">Blackcore Supply</div>
+      <button data-bcs="home"><svg><use href="#i-shop"/></svg>Shop Blackcore Supply</button>
+      <button data-bcs="supplies"><svg><use href="#i-supplies"/></svg>Card supplies &amp; finishes</button>
+      <button data-bcs="tools"><svg><use href="#i-tools"/></svg>More free tools</button>
+      <button data-bcs="community"><svg><use href="#i-community"/></svg>Community</button>
+    </nav>
+    <div class="stock" id="stock">
+      <div class="label">Stamps</div>
+      <div class="meter"><i id="stockBar"></i></div>
+      <div id="stockPill" class="stock-text"></div>
+    </div>
+  </aside>
+
+  <a class="skip" href="#main" id="skipMain">Skip to content</a>
+  <main id="main" tabindex="-1">
+    <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- DASHBOARD -->
+    <section id="view-dashboard" class="view">
+      <header class="head">
+        <div><h1>Dashboard</h1><p class="lead" id="dashLead">Today at a glance.</p></div>
+        <div class="actions">
+          <button id="dashImport">Import stamps</button>
+          <button id="dashNew" class="primary">New shipment</button>
+        </div>
+      </header>
+      <section class="card bcspanel" aria-labelledby="bcsTitle">
+        <div class="bcshead"><svg class="bcsmark" viewBox="0 0 400 400" aria-hidden="true"><path fill="currentColor" d="M0 160V68A68 68 0 0 1 68 0H332A68 68 0 0 1 400 68V160ZM0 240H400V332A68 68 0 0 1 332 400H68A68 68 0 0 1 0 332Z"/></svg><div><h2 id="bcsTitle">Blackcore Supply</h2>
+          <p class="muted">Stamp’n’ship is free from Blackcore Supply. Card sheets, finishes and more free tools for card sellers.</p></div></div>
+        <div class="bcsbtns">
+          <button class="bcsbtn" data-bcs="home"><svg><use href="#i-shop"/></svg><span><b>Shop Blackcore Supply</b><small>blackcoresupply.com</small></span><svg class="arr"><use href="#i-arrow"/></svg></button>
+          <button class="bcsbtn" data-bcs="supplies"><svg><use href="#i-supplies"/></svg><span><b>Card supplies &amp; finishes</b><small>Card sheets and finishes</small></span><svg class="arr"><use href="#i-arrow"/></svg></button>
+          <button class="bcsbtn" data-bcs="tools"><svg><use href="#i-tools"/></svg><span><b>More free tools</b><small>Inkdial and the rest</small></span><svg class="arr"><use href="#i-arrow"/></svg></button>
+          <button class="bcsbtn" data-bcs="community"><svg><use href="#i-community"/></svg><span><b>Community</b><small>r/blackcoresupply</small></span><svg class="arr"><use href="#i-arrow"/></svg></button>
+        </div>
+      </section>
+      <div class="stats" id="stats"></div>
+      <p class="statline" id="statline"></p>
+      <div class="cols">
+        <div class="card"><h2>Stock by postage</h2><div id="stockTable"></div></div>
+        <div class="card"><h2>Recent shipments</h2><div id="recentTable"></div></div>
+      </div>
+    </section>
+
+    <!-- NEW SHIPMENT -->
+    <section id="view-new" class="view hidden">
+      <header class="head">
+        <div><h1>New shipment</h1><p class="lead" id="newLead">Stamp Cardmarket envelopes, or make an envelope here.</p></div>
+        <div class="seg hidden" id="modeSeg" role="tablist" aria-label="How to make the envelope">
+          <span class="fill" aria-hidden="true"></span>
+          <button role="tab" data-mode="a"><b>A</b> Cardmarket envelopes</button>
+          <button role="tab" data-mode="b"><b>B</b> Create an envelope</button>
+        </div>
+      </header>
+
+      <div class="modes" id="modes">
+        <button class="mode" data-mode="a">
+          <svg class="art" viewBox="0 0 240 150" aria-hidden="true">
+            <rect class="paper" x="20" y="34" width="176" height="104" rx="6"/>
+            <path class="flap" d="M20 40l88 56 88-56"/>
+            <g class="lines"><rect x="96" y="104" width="70" height="6" rx="2"/><rect x="96" y="116" width="54" height="6" rx="2"/><rect x="96" y="128" width="62" height="4" rx="2"/></g>
+            <g class="drop"><rect class="gap" x="145" y="7" width="62" height="62" rx="3"/><g transform="translate(79 3) scale(.25)"><rect class="st" width="512" height="512" mask="url(#mkStamp)"/></g></g>
+          </svg>
+          <span class="label">A</span>
+          <span class="t">Stamp Cardmarket envelopes</span>
+          <span class="d">Drop the envelope PDFs from Cardmarket. Each one gets a stamp from your inventory.</span>
+        </button>
+        <button class="mode" data-mode="b">
+          <svg class="art" viewBox="0 0 240 150" aria-hidden="true">
+            <rect class="paper dashed" x="20" y="34" width="176" height="104" rx="6"/>
+            <g class="lines"><rect x="32" y="46" width="44" height="5" rx="2"/><rect x="32" y="56" width="34" height="5" rx="2"/><rect x="96" y="104" width="70" height="6" rx="2"/><rect x="96" y="116" width="54" height="6" rx="2"/></g>
+            <g class="dims"><path d="M20 146h176"/><path d="M20 142v8M196 142v8"/></g>
+            <g class="drop"><rect class="gap" x="145" y="7" width="62" height="62" rx="3"/><g transform="translate(79 3) scale(.25)"><rect class="st" width="512" height="512" mask="url(#mkStamp)"/></g></g>
+          </svg>
+          <span class="label">B</span>
+          <span class="t">Create an envelope</span>
+          <span class="d">C6, DL, C5 or your own size. Pick the return address, type the recipient.</span>
+        </button>
+      </div>
+
+      <!-- mode A -->
+      <div class="pane hidden" id="paneA">
+        <div id="dropzone" class="dropzone">
+          <svg class="dz-stamp" viewBox="252 52 224 224" aria-hidden="true"><rect width="512" height="512" mask="url(#mkStamp)"/></svg>
+          <div class="dz-text"><b>Drop Cardmarket envelope PDFs here, or anywhere in this window.</b>
+            <div class="muted">A La Poste stamp sheet goes to your inventory instead.</div>
+            <div class="muted" id="watchHint">Or put them in your watched folder and they are picked up on their own.</div></div>
+          <button id="btnAddEnvelopes">Add envelopes</button>
+        </div>
+        <div class="split">
+          <div class="card queue">
+            <div class="queue-head">
+              <h2>Queue</h2>
+              <span class="spacer"></span>
+              <button id="btnAutoAssign" class="small">Re-assign postage</button>
+              <button id="btnClearQueue" class="small quiet">Clear</button>
+            </div>
+            <div class="queue-wrap"><table id="queueTable" class="grid"></table></div>
+            <div class="genbar">
+              <label class="check"><input type="checkbox" id="chkMerge" checked><span>Also make one merged print file</span></label>
+              <span class="spacer"></span>
+              <button id="btnGenerate" class="primary" title="Cmd/Ctrl+Enter"><span class="prog"></span><span class="txt">Generate &amp; print</span></button>
+            </div>
+          </div>
+          <div class="card preview" id="previewPane"></div>
+        </div>
+      </div>
+
+      <!-- mode B -->
+      <div class="pane hidden" id="paneB">
+        <div class="split b">
+          <form class="card form" id="envForm" autocomplete="off">
+            <h2>Envelope</h2>
+            <div class="sizes" id="envSizes" role="radiogroup" aria-label="Envelope size"></div>
+            <div class="row2 hidden" id="envCustom">
+              <label class="field"><span>Width (mm)</span><input id="envW" inputmode="decimal" value="190"></label>
+              <label class="field"><span>Height (mm)</span><input id="envH" inputmode="decimal" value="120"></label>
+            </div>
+            <h2>Recipient</h2>
+            <label class="field"><span>Name</span><input id="rcName" placeholder="Full name"></label>
+            <label class="field"><span>Address</span><input id="rcLine1" placeholder="Street and number"></label>
+            <label class="field"><span class="sr">Address line 2</span><input id="rcLine2" placeholder="Building, floor (optional)"></label>
+            <div class="row2">
+              <label class="field"><span>Postcode</span><input id="rcPostcode"></label>
+              <label class="field"><span>City</span><input id="rcCity"></label>
+            </div>
+            <label class="field"><span>Country</span><select id="rcCountry"></select></label>
+            <h2>From and postage</h2>
+            <div class="field"><span>Return address <button type="button" class="link" id="envManage">Manage</button></span><select id="envFrom" aria-label="Return address"></select></div>
+            <div id="envFromFix"></div>
+            <label class="field"><span>Postage</span><select id="envProduct"></select></label>
+            <div id="envMsg"></div>
+            <div class="form-foot">
+              <button type="button" class="quiet" id="envReset">Clear</button>
+              <span class="spacer"></span>
+              <button type="submit" class="primary" id="envCreate">Create &amp; print</button>
+            </div>
+          </form>
+          <div class="card preview" id="envPreview">
+            <div class="pv-head"><h2>Preview</h2><span class="spacer"></span><span class="mono muted" id="envDims"></span></div>
+            <div class="envstage" id="envStage"></div>
+            <p class="muted small">Drawn to scale. The stamp sits where the printed envelope puts it.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INVENTORY -->
+    <section id="view-inventory" class="view hidden">
+      <header class="head">
+        <div><h1>Stamp inventory</h1><p class="lead">Every stamp you imported, by SD number. Each one prints once.</p></div>
+        <div class="actions"><button id="btnOldEnvelopes" class="hidden">Check old envelopes</button><button id="btnImportStamps" class="primary">Import stamps</button></div>
+      </header>
+      <div id="summaryTable" class="sumgrid"></div>
+      <div class="card">
+        <div class="toolbar">
+          <input id="stampSearch" class="search" type="search" placeholder="Search code or postage" aria-label="Search stamps by code or postage">
+          <select id="stampStatus" aria-label="Status">
+            <option value="">All statuses</option>
+            <option value="available">Available</option>
+            <option value="reserved">Reserved</option>
+            <option value="used">Used</option>
+            <option value="void">Void</option>
+          </select>
+          <span class="spacer"></span>
+          <span id="invCount" class="muted"></span>
+        </div>
+        <div class="scroll"><table id="stampTable" class="grid"></table></div>
+      </div>
+    </section>
+
+    <!-- SHIPMENTS -->
+    <section id="view-shipments" class="view hidden">
+      <header class="head">
+        <div><h1>Shipments</h1><p class="lead">Every envelope you printed, with its tracking number.</p></div>
+        <div class="actions">
+          <button id="btnCopyTracking">Copy order + tracking</button>
+          <button id="btnExportTracking">Export CSV</button>
+        </div>
+      </header>
+      <div class="card">
+        <div class="toolbar">
+          <input id="shipSearch" class="search" type="search" placeholder="Recipient, order ID, tracking number, city" aria-label="Search shipments">
+          <select id="shipCountry" aria-label="Country"><option value="">All countries</option></select>
+          <select id="shipArrived" aria-label="Status">
+            <option value="">All shipments</option>
+            <option value="no">In transit</option>
+            <option value="yes">Arrived</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <span class="spacer"></span>
+          <span id="shipCount" class="muted"></span>
+        </div>
+        <div class="scroll"><table id="shipTable" class="grid"></table></div>
+      </div>
+    </section>
+
+    <!-- RETURN ADDRESSES -->
+    <section id="view-addresses" class="view hidden">
+      <header class="head">
+        <div><h1>Return addresses</h1><p class="lead">Pick one per envelope. A saved address is never mistaken for the customer's.</p></div>
+        <div class="actions"><button id="btnAddAddress" class="primary">Add address</button></div>
+      </header>
+      <div class="addrgrid" id="addrGrid"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <!-- REPORTS -->
+    <section id="view-reports" class="view hidden">
+      <header class="head">
+        <div><h1>Reports</h1><p class="lead">What you posted and what it cost. Worked out on this computer. Cancelled envelopes are left out.</p></div>
+        <div class="actions"><button id="repExport">Export CSV</button></div>
+      </header>
+      <div class="seg-row" id="repRange" role="group" aria-label="Period"></div>
+      <div class="stats">
+        <div class="stat hero"><div class="label">Postage spent</div><div class="n" id="repPostage">–</div></div>
+        <div class="stat"><div class="label">Envelopes</div><div class="n" id="repEnvelopes">–</div></div>
+        <div class="stat"><div class="label">Average postage</div><div class="n" id="repAvg">–</div></div>
+        <div class="stat"><div class="label">Stamps used</div><div class="n" id="repStamps">–</div><div class="muted small" id="repCancelled"></div></div>
+      </div>
+      <div class="card empty-card hidden" id="repEmpty"><div class="empty"><h2>Nothing posted in this period</h2>
+        <p class="muted">Printed envelopes are counted here. Pick a longer period, or print your first envelopes in New shipment.</p></div></div>
+      <div id="repBody" class="rep-grid">
+        <div class="card wide"><h2>Envelopes per month</h2><div id="repMonths"></div></div>
+        <div class="card"><h2>By postage</h2><div id="repProducts"></div></div>
+        <div class="card"><h2>By destination</h2><div id="repDest"></div></div>
+      </div>
+    </section>
+
+    <!-- UPDATES -->
+    <section id="view-updates" class="view hidden">
+      <header class="head">
+        <div><h1>Updates</h1><p class="lead">What’s new, and whether a newer version is out.</p></div>
+        <div class="actions"><button id="updCheck">Check now</button></div>
+      </header>
+      <div class="cols">
+        <div class="card updcard" id="updStatus"></div>
+        <div class="card"><h2>Check once a day</h2>
+          <p class="muted">Once a day the app asks blackcoresupply.com whether a newer version exists. It sends the app version, the time and, like any internet request, your IP address. Never your stamps, addresses or shipments. <button class="link" data-doc="privacy">Privacy</button></p>
+          <label class="switchrow"><input type="checkbox" id="updDaily"><span>Check for updates once a day</span></label>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px"><h2>What’s new</h2><div id="updNotes"></div></div>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <header class="head">
+        <div><h1>Settings</h1><p class="lead">Changes save as you make them.</p></div>
+      </header>
+      <div class="cols">
+        <div class="card"><h2>Output and folders</h2><div id="settingsBasic"></div></div>
+        <div class="card"><h2>Stamp placement</h2><div id="settingsPlacement"></div></div>
+      </div>
+      <div class="cols">
+        <div class="card"><h2>Backups</h2><div id="settingsBackup"></div></div>
+        <div class="card"><h2>About</h2><div id="settingsAbout"></div></div>
+      </div>
+      <div class="card"><h2>Postage catalogue</h2>
+        <p class="muted">La Poste rates effective 1 Jan 2026. Edit any price that has changed.</p>
+        <div class="scroll"><table id="productTable" class="grid"></table></div>
+      </div>
+    </section>
+
+    <footer class="foot" id="foot">
+      <button class="link site" id="footSite" title="Opens blackcoresupply.com">Free tool by Blackcore Supply</button>
+      <span id="moreTools" class="moretools"></span>
+      <span class="spacer"></span>
+      <nav class="foot-links" aria-label="Legal">
+        <button class="link" data-doc="terms">Terms</button>
+        <button class="link" data-doc="privacy">Privacy</button>
+        <button class="link" data-doc="licences">Licences</button>
+      </nav>
+      <span class="ver" id="footVer"></span>
+    </footer>
+  </main>
+</div>
+
+<div id="intro" class="intro-overlay hidden" aria-hidden="true">
+  <div class="intro-stage">
+    <svg class="mark" viewBox="0 0 512 512"><rect class="env" width="512" height="512" mask="url(#mkEnv)"/>
+      <g class="stamp"><rect width="512" height="512" mask="url(#mkStamp)"/></g><circle class="ring" cx="388" cy="140" r="120"/></svg>
+    <div class="intro-words"><img class="word" src="assets/wordmark.svg" alt=""><div class="intro-by"><svg class="bcsmark" viewBox="0 0 400 400" aria-hidden="true"><path fill="currentColor" d="M0 160V68A68 68 0 0 1 68 0H332A68 68 0 0 1 400 68V160ZM0 240H400V332A68 68 0 0 1 332 400H68A68 68 0 0 1 0 332Z"/></svg><span>by Blackcore Supply</span></div></div>
+  </div>
+</div>
+<div id="success" class="success hidden" role="status" aria-live="polite"></div>
+<div id="modal" class="modal hidden"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="../node_modules/pdf-lib/dist/pdf-lib.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

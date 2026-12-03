@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "app": "stamp-n-ship",
+  "latest": {
+    "version": "0.5.0",
+    "date": "2027-01-15",
+    "notes": "Synthetic test feed.\nA second line.",
+    "page": "https://blackcoresupply.com/downloads/#stamp-n-ship",
+    "files": [
+      { "name": "stamp-n-ship-0.5.0-mac-arm64.dmg", "platform": "mac-arm64", "size": 1000, "sha256": "0000000000000000000000000000000000000000000000000000000000000001" },
+      { "name": "stamp-n-ship-0.5.0-win-x64.exe", "platform": "win-x64", "size": 2000, "sha256": "0000000000000000000000000000000000000000000000000000000000000002" },
+      { "name": "../bad name", "sha256": "0000000000000000000000000000000000000000000000000000000000000003" }
+    ]
+  },
+  "minimum_supported": "0.3.0",
+  "history": [
+    { "version": "0.5.0", "date": "2027-01-15", "notes": "Synthetic." },
+    { "version": "0.4.0", "date": "2026-12-20", "notes": "Synthetic." }
+  ],
+  "future_field": "ignored"
+}
