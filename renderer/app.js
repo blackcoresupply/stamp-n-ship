@@ -618,7 +618,7 @@ async function autotestModeB(step) {
     if (!S.info.autotest && scaleNoticeDue()) await scaleNotice(S.settings.stamp_scale_pct);
     await loadAddresses();
     if (!S.info.autotest && await firstRunDue()) await runFirstRun();
-    // Updates: ask once, plainly, whether to check daily (Scott: "daily, but ask first"); the badge either way.
+    // Updates: ask once, plainly, whether to check daily (the owner: "daily, but ask first"); the badge either way.
     const upd = await refreshUpdates().catch(() => null);
     if (!S.info.autotest) await askConsentIfNeeded(upd);
     if (S.settings.watch_dir) {

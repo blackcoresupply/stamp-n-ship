@@ -720,7 +720,7 @@ input:focus-visible, select:focus-visible { animation: ring-in var(--mid) var(--
 .equal2 button { width: 100%; }
 .plain { margin-top: 8px; color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; }
 
-/* Blackcore Supply band at the top of the Dashboard (Scott, 3 Dec): slim, all four buttons visible */
+/* Blackcore Supply band at the top of the Dashboard (the owner, 3 Dec): slim, all four buttons visible */
 .bcspanel { margin: 0 0 24px; padding: 16px 20px; gap: 12px; }
 .bcshead { align-items: center; gap: 12px; }
 .bcshead .bcsmark { width: 28px; height: 28px; }

@@ -1,5 +1,5 @@
 // Updates: what's new, current against latest version, a badge in the rail when a newer one is out, the
-// download button, Check now, and the daily check (Scott: "daily, but ask first"; Legal 8.3).
+// download button, Check now, and the daily check (the owner: "daily, but ask first"; Legal 8.3).
 // The developer's api.updates (docs/IPC.md): status() from the cache, check() now, setConsent(bool),
 // onUpdates(cb) after every check. Feed text is shown as plain text only, never as HTML.
 import { $, esc, toast, registerView, openModal, closeModal, card } from './core.js';

@@ -126,7 +126,7 @@ LIMITS
     Postage catalogue (full width), About (version, Blackcore link, Terms, Privacy, Licences).
 
 7. MOTION (v0.4: premium feel)
-  Scott, 3 Dec 2026: "WAY more animated, a premium software feel." Motion explains what happened and
+  The owner, 3 Dec 2026: "WAY more animated, a premium software feel." Motion explains what happened and
   where things went; it never waits on the user and never blocks input.
 
   Rules
