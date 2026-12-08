@@ -135,7 +135,7 @@ function createWindow() {
   if (process.env.SS_AUTOTEST) {
     fileAccess.allow(process.env.SS_AUTOTEST.split(/::|,/).filter(Boolean));
     win.webContents.on('did-finish-load', () =>
-      win.webContents.send('autotest', process.env.SS_AUTOTEST));
+      win.webContents.send('autotest', process.env.SS_AUTOTEST, { framesReportOnly: !!process.env.SS_AUTOTEST_FRAMES_REPORT_ONLY }));
   }
 }
 

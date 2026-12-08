@@ -16,7 +16,7 @@ const call = (ch, ...a) => ipcRenderer.invoke(ch, ...a).then(r => {
 });
 
 contextBridge.exposeInMainWorld('api', {
-  onAutotest: (cb) => ipcRenderer.on('autotest', (_e, spec) => cb(spec)),
+  onAutotest: (cb) => ipcRenderer.on('autotest', (_e, spec, opts) => cb(spec, opts || {})),
   onWatched:  (cb) => ipcRenderer.on('watched', (_e, files) => cb(files)),
   // v0.4 update checks (docs/IPC.md, docs/UPDATES.md). onUpdates fires after every check.
   updates: {

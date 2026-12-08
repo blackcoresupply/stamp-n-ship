@@ -39,6 +39,8 @@ const env = {
   SS_USER_DATA: path.join(TMP, 'userData'),
   SS_AUTOTEST: `${SHEETS.join(',')}::${ENVS.join(',')}`,
   SS_AUTOTEST_EXIT: '1',
+  // CI runners (xvfb, no GPU) cannot pace frames: report frame numbers there, do not fail on them.
+  ...(process.env.CI ? { SS_AUTOTEST_FRAMES_REPORT_ONLY: '1' } : {}),
   SS_NO_WATCH: '1',
   SS_AUTOTEST_EXPOSED_DIR: EXPOSED_DIR,
   // Start from output and watched folders of another Mac's user (0.3.0 release fix): the window

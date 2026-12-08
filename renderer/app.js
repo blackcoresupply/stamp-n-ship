@@ -34,7 +34,7 @@ const ready = new Promise(r => { booted = r; });
 /* ================================================================= scripted UI run */
 // `npm run test:ui`: SS_AUTOTEST="<sheet.pdf>,...::<env.pdf>,...". Reports back to the main process,
 // which exits 0/1 when SS_AUTOTEST_EXIT is set. Screenshots go to SS_AUTOTEST_SHOTS when set.
-api.onAutotest(async (spec) => {
+api.onAutotest(async (spec, opts = {}) => {
   const until = async (fn, ms = 15000) => {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) { const v = await fn(); if (v) return v; await sleep(100); }
@@ -447,7 +447,7 @@ api.onAutotest(async (spec) => {
       await shot('7-sidemenu-1280');
     }
     // v0.4.1 re-audit after the motion pass: contrast, names, focus rings on every screen and dialog; frame times.
-    await autotestA11y(step, shot);
+    await autotestA11y(step, shot, opts);
     // Stamp size: another size asks first; "Use 100%" puts it back, "Use n%" saves it and the acknowledgement.
     {
       show('settings'); await sleep(600);
@@ -718,7 +718,7 @@ async function autotestBulk(step, shot) {
 /* ================================================================= accessibility and speed (v0.4.1) */
 // Each screen and dialog: text contrast (4.5:1, large 3:1), every control named, no positive tabindex, a focus
 // ring of 3:1 on every reachable control. Then frame times of the entrances and launch-to-interactive.
-async function autotestA11y(step, shot) {
+async function autotestA11y(step, shot, opts = {}) {
   const report = { screens: {}, frames: {}, launch: {} };
   const audit = (name, root = document.body) => {
     const c = contrastScan(root), n = nameScan(root), f = focusScan(root);
@@ -782,8 +782,10 @@ async function autotestA11y(step, shot) {
   report.launch = { interactiveMs: Math.round(window.__interactiveMs || 0), interactiveEpoch: window.__interactiveEpoch || 0 };
   console.log('[autotest] [a11y-report] ' + JSON.stringify(report));
   step('speed: launch to interactive under 1.5 s (renderer, without the intro)', report.launch.interactiveMs > 0 && report.launch.interactiveMs < 1500, `${report.launch.interactiveMs} ms`);
-  step('speed: no long frames in the entrances (p95 under 25 ms)', Object.values(report.frames).every(f => f.p95 < 25),
-    Object.entries(report.frames).map(([k, f]) => `${k} p95 ${f.p95} ms, ${f.fps} fps`).join('; '));
+  const frameLine = Object.entries(report.frames).map(([k, f]) => `${k} p95 ${f.p95} ms, ${f.fps} fps`).join('; ');
+  // CI (headless, no GPU) reports the frame numbers only; a real machine keeps the 25 ms check.
+  if (opts.framesReportOnly) console.log(`[autotest] INFO speed: entrance frames (report only on CI)  ${frameLine}`);
+  else step('speed: no long frames in the entrances (p95 under 25 ms)', Object.values(report.frames).every(f => f.p95 < 25), frameLine);
 }
 // v0.3.0 APIs through the real preload and main process: terms, the site link, the address
 // book and creating an envelope in the app (mode B). Invented addresses only.
