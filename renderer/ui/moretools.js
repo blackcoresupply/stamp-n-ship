@@ -2,6 +2,7 @@
 // inline in the footer with no UTM tags. Links go through api.site.open, which takes the tool's
 // /downloads/#<id> entry on blackcoresupply.com; the panel's onOpen hook hands us each link.
 import { bcsToolsMount } from '../vendor/bcs-tools/bcs-tools.js';
+import { bcsNextStepMount } from '../vendor/bcs-tools/bcs-next-step.js';
 import { xapi } from './backend.js';
 import { toast } from './core.js';
 
@@ -25,4 +26,19 @@ export function mountMoreTools(host) {
     onOpen: (url) => { panel.close(); openSitePath(sitePath(url)).catch(err => toast(err.message, true)); },
   });
   return panel;
+}
+
+// The owner's pick (5 Dec, funnel plan item 13): one line pointing to Cardscale after an envelope is made, and
+// no paper link. The shared module keeps it hidden until Cardscale is live on the downloads page, and for
+// good once the user closes it. Its link is /downloads/#cardscale, which main's site.open accepts.
+export const NEXT_STEP_HINT = 'sns-scans-cardscale';
+
+/** Show the Cardscale line in host; null when it shouldn't show. overrides: test data (tools, storage). */
+export function mountNextStep(host, overrides = {}) {
+  if (!host) return null;
+  return bcsNextStepMount({
+    hint: NEXT_STEP_HINT, current: CURRENT_TOOL, mount: host, utm: false,
+    onOpen: (url) => { openSitePath(sitePath(url)).catch(err => toast(err.message, true)); },
+    ...overrides,
+  });
 }

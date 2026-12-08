@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.4.0 (in progress)
+## 0.4.1 (2026-12-08)
+
+- Envelope design: add your logo (PNG or JPEG) to the envelopes the app creates, top left
+  above the return address, small, medium or large. It never goes under a stamp.
+- Fonts: pick a font for the return address and one for the recipient: Helvetica, Times,
+  Courier, or a .ttf or .otf font you add. Added fonts print accented letters as typed.
+
+- Bulk envelopes: make many envelopes at once from a CSV file or a list pasted from a
+  spreadsheet. Each envelope gets its own stamp through the same path as a single one; a
+  problem stops the batch without losing the envelopes already made. One merged print file.
+- Print from the app: send the app's PDFs straight to a printer, always at actual size (CUPS on
+  macOS, the app's own renderer through Chromium on Windows).
+- Tray and paper type: the print window lists the printer's own trays and paper types, picks
+  Envelope first and remembers the choice for each printer. On macOS the matching envelope
+  size is sent too; on Windows the printer's settings are changed for that print and put back.
+
+## 0.4.0 (2026-12-03)
 
 - Update checks: the app asks once whether it may check daily for a new version; "Check now"
   always works. It reads one file from blackcoresupply.com and sends nothing but its version
@@ -108,8 +124,7 @@ Safety
 Features
 - Several stamps per envelope: add or remove stamps in the preview; drag moves the group.
 - Out of stock: a higher weight tier of the same product is used, after your OK.
-- Optional, off by default: combine stamps by value to reach a price (unverified against La
-  Poste rules, always needs your OK).
+- Optional, off by default: combine stamps by value to reach a price (always needs your OK).
 - Country picker in the preview for envelopes whose country was not recognised.
 - Cancel / un-cancel a shipment; cancelled shipments leave the in-transit count.
 - First-launch prompt for the return address.

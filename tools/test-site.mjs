@@ -143,7 +143,7 @@ check('K4: the watched folder starts only after the Terms are accepted, and acce
     JSON.stringify(committed) === JSON.stringify(thirdParty()));
   check('N19: no excluded package is listed (@napi-rs)', !committed.some(p => p.name.startsWith('@napi-rs/')));
   const ids = { 'better-sqlite3': 'better-sqlite3', 'pdf-lib': 'pdf-lib', 'pdfjs-dist': 'pdfjs', 'node-addon-api': 'node-addon-api',
-    pako: 'pako', tslib: 'tslib', '@pdf-lib/standard-fonts': 'pdf-lib-standard-fonts', '@pdf-lib/upng': 'pdf-lib-upng' };
+    pako: 'pako', tslib: 'tslib', '@pdf-lib/standard-fonts': 'pdf-lib-standard-fonts', '@pdf-lib/upng': 'pdf-lib-upng', '@pdf-lib/fontkit': 'pdf-lib-fontkit' };
   check('N19: every shipped package has its licence notice in the app', committed.every(p => NOTICES.some(n => n.id === ids[p.name])),
     committed.filter(p => !NOTICES.some(n => n.id === ids[p.name])).map(p => p.name).join(' '));
   // N27: and the other way: every notice is a shipped package or a component of one that ships.
@@ -192,7 +192,9 @@ check('K4: the watched folder starts only after the Terms are accepted, and acce
   check('v0.4: the window session still cancels every web request (no exception for the feed)',
     /onBeforeRequest\(\{ urls: \['http:\/\/\*\/\*', 'https:\/\/\*\/\*'/.test(mainSrc) && !/onBeforeRequest[\s\S]{0,300}updates\.json/.test(mainSrc));
   check('v0.4: the window cannot set update consent through the settings call',
-    /UPDATE_KEYS = \['update_consent', 'update_state'\]/.test(mainSrc) && mainSrc.includes('!UPDATE_KEYS.includes(k)'));
+    /UPDATE_KEYS = \['update_consent', 'update_state', 'output_dir', 'watch_dir'\]/.test(mainSrc) && mainSrc.includes('!UPDATE_KEYS.includes(k)'));
+  check('v0.4.1 (audit N35): output and watched folders change only through main\'s picker (settings:chooseFolder)',
+    /handle\('settings:chooseFolder'/.test(mainSrc) && /UPDATE_KEYS = \[[^\]]*'output_dir', 'watch_dir'\]/.test(mainSrc));
   check('v0.4: a scripted run never reaches the network for updates',
     /process\.env\.SS_AUTOTEST \? async \(\) => \{ throw/.test(mainSrc));
 }

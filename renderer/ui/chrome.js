@@ -3,7 +3,7 @@ import { $, $$, S, esc, plural, toast, show, card, openModal, closeModal, reduce
 import { xapi } from './backend.js';
 import { mountMoreTools } from './moretools.js';
 import { loadSheets, sheetsToDiscard, acknowledgeDiscarded } from './sheets.js';
-import { termsHtml, privacyHtml, licencesHtml, wireLicences, HOLDER } from './legal.js';
+import { termsHtml, privacyHtml, licencesHtml, wireLicences, HOLDER, PRIVACY_VERSION } from './legal.js';
 
 /* ---------- rail: stock meter and queue count ---------- */
 export async function refreshStock() {
@@ -62,7 +62,7 @@ export async function refreshBanner() {
 const DOCS = {
   terms: { title: 'Terms of use', sub: () => 'Conditions d’utilisation', body: () => termsHtml(S.termsVersion) },
   privacy: { title: 'Privacy', sub: () => 'Your stamps, addresses and shipments stay on this computer',
-    body: async () => privacyHtml(S.termsVersion, (await api.paths().catch(() => ({}))).data) },
+    body: async () => privacyHtml(PRIVACY_VERSION, (await api.paths().catch(() => ({}))).data) },
   licences: { title: 'Licences', sub: () => `Stamp’n’ship is free software under the MIT licence, copyright ${HOLDER}`, body: licencesHtml, after: wireLicences },
 };
 

@@ -27,7 +27,8 @@
 .bcs-tools__mark { display: inline-flex; width: 24px; height: 24px; }
 .bcs-tools__mark svg { width: 100%; height: 100%; overflow: visible; }
 .bcs-tools__mark-top, .bcs-tools__mark-bottom { transform-box: fill-box; transform-origin: center; transition: transform var(--bcs-tools-slow) var(--bcs-tools-ease); }
-.bcs-tools:hover .bcs-tools__mark-top, .bcs-tools[data-open=true] .bcs-tools__mark-top { transform: translateY(-34px) rotate(-8deg); }
+/* The mark opens along its own core band; at rest it is the exact mark (Designer, 2 Dec: no rotation, recolour or effects). */
+.bcs-tools:hover .bcs-tools__mark-top, .bcs-tools[data-open=true] .bcs-tools__mark-top { transform: translateY(-34px); }
 .bcs-tools:hover .bcs-tools__mark-bottom, .bcs-tools[data-open=true] .bcs-tools__mark-bottom { transform: translateY(34px); }
 
 /* In the corner the label folds away to the mark alone, and slides out on hover or open. It stays in
@@ -43,6 +44,10 @@
   transition: opacity var(--bcs-tools-slow) var(--bcs-tools-ease), transform var(--bcs-tools-slow) var(--bcs-tools-ease), visibility 0s linear var(--bcs-tools-slow);
 }
 .bcs-tools--inline .bcs-tools__panel { left: 0; right: auto; transform-origin: bottom left; }
+/* In the top layer: fixed to the viewport, placed beside the toggle by bcs-tools.js. Resets the browser's popover defaults. */
+.bcs-tools__panel.bcs-tools__panel--top { position: fixed; inset: auto; margin: 0; color: inherit; overflow: visible;
+  bottom: var(--bcs-tools-bottom, 68px); right: var(--bcs-tools-right, 16px); left: auto; }
+.bcs-tools--inline .bcs-tools__panel.bcs-tools__panel--top { left: var(--bcs-tools-left, 16px); right: auto; }
 .bcs-tools[data-open=true] .bcs-tools__panel { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 
 .bcs-tools__list { list-style: none; margin: 0; padding: 0; }
@@ -62,6 +67,7 @@
 .bcs-tools__name { color: var(--bcs-tools-ink); font-weight: 700; font-size: 15px; line-height: 22px; }
 .bcs-tools__soon { margin-left: 4px; padding: 0 6px; border: 1px solid var(--bcs-tools-control); border-radius: 4px; color: var(--bcs-tools-ink3); font-size: 11px; line-height: 16px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
 .bcs-tools__pitch { color: var(--bcs-tools-ink2); }
+.bcs-tools__note { margin: 4px 12px; padding-top: 8px; border-top: 1px solid var(--bcs-tools-line); color: var(--bcs-tools-ink3); font-size: 12px; line-height: 18px; }
 
 @media (prefers-reduced-motion: reduce) {
   .bcs-tools *, .bcs-tools *::before, .bcs-tools *::after { transition-duration: 0s !important; transition-delay: 0s !important; }

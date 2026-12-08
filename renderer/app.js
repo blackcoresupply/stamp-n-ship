@@ -1,19 +1,24 @@
 // Stamp’n’ship renderer: boot, wiring and the scripted UI run. Screens live in ui/*.js.
-import { $, S, esc, toast, fatal, show, sleep, moveMarker, closeModal, openModal, card, currentView, money } from './ui/core.js';
+import { $, S, esc, toast, fatal, show, sleep, moveMarker, closeModal, openModal, card, currentView, money, showSuccess } from './ui/core.js';
 import { xapi } from './ui/backend.js';
-import { setToolOpener } from './ui/moretools.js';
+import { setToolOpener, mountNextStep } from './ui/moretools.js';
+import { BCS_TOOLS } from './vendor/bcs-tools/bcs-tools-data.js';
 import { checkCrops } from './ui/sheets.js';
 import { wireBrand } from './ui/brand.js';
 import { wireUpdates, refreshUpdates, askConsentIfNeeded, paint as paintUpdates, updatesApi } from './ui/updates.js';
 import { setBcsOpener } from './ui/brand.js';
 import { playIntro } from './ui/intro.js';
+import { contrastScan, nameScan, focusScan, frameStats } from './ui/a11y-audit.js';
 import { showResult } from './ui/oldenvelopes.js';
 import { firstRunDue, runFirstRun } from './ui/firstrun.js';
 import { wireChrome, refreshBanner, termsGate, openDoc } from './ui/chrome.js';
 import { wireDashboard } from './ui/dashboard.js';
-import { wireNewShipment, setMode } from './ui/newshipment.js';
+import { wireNewShipment, setMode, setWhich } from './ui/newshipment.js';
 import { wireShipmentA, routeFiles, renderQueue, selectRow, generateReady, removeRow, blocking, rowWarnings, noteRefusal } from './ui/shipment-a.js';
 import { wireShipmentB, fillDemo } from './ui/shipment-b.js';
+import { wireBulk, bulkState } from './ui/bulk.js';
+import { setPrintBackend, canPrint, printButtonHtml } from './ui/print.js';
+import { renderDesign } from './ui/design.js';
 import { wireInventory } from './ui/inventory.js';
 import { wireShipments } from './ui/shipments.js';
 import { wireAddresses, loadAddresses } from './ui/addresses.js';
@@ -143,6 +148,7 @@ api.onAutotest(async (spec) => {
     await loadAddresses();
     S.settings = await api.settings();
     step('a return address can be saved', S.addresses.some(a => a.name === 'Sample Sender'));
+    await autotestBulk(step, shot);
 
     // Every screen at the two sizes the brief asks for (1280 x 800 and the 1100 x 700 minimum).
     const chromeH = window.outerHeight - window.innerHeight, chromeW = window.outerWidth - window.innerWidth;
@@ -170,7 +176,8 @@ api.onAutotest(async (spec) => {
     {
       const links = [...document.querySelectorAll('#moreTools a.bcs-tools__link')];
       const names = links.map(a => a.querySelector('.bcs-tools__name').firstChild.textContent.trim());
-      step('more tools: lists the other tools, not this one', links.length === 3 && !names.some(n => /Stamp/.test(n)), names.join(', '));
+      const others = BCS_TOOLS.filter(t => t.id !== 'stamp-n-ship').length;
+      step('more tools: lists the other tools, not this one', links.length === others && !names.some(n => /Stamp/.test(n)), names.join(', '));
       const opened = [];
       setToolOpener(async (p) => { opened.push(p); return true; });
       const btn = $('#moreTools .bcs-tools__toggle');
@@ -181,6 +188,20 @@ api.onAutotest(async (spec) => {
       inkdial.click(); await sleep(100);
       step('more tools: a click opens the downloads page at that tool', opened[0] === '/downloads/#inkdial', opened.join(' '));
       step('more tools: not on the envelope preview', !document.querySelector('#previewPane .bcs-tools, #envStage .bcs-tools'));
+      // The Cardscale line after an envelope is made (the owner's pick, 5 Dec): hidden while Cardscale is coming soon,
+      // then one line in the success panel whose link opens /downloads/#cardscale; closed for good with ×.
+      const box = document.createElement('div');
+      const mem = new Map(); const storage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+      const liveTools = BCS_TOOLS.map(t => (t.id === 'cardscale' ? { ...t, status: 'live' } : t));
+      step('next step: hidden while Cardscale is coming soon', mountNextStep(box, { storage }) === null && !box.firstChild);
+      showSuccess('Envelope ready to print', 'Logged in Shipments.');
+      const hint = mountNextStep($('#success .txt'), { storage, tools: liveTools });
+      await sleep(700); await shot('6-next-step-1280');
+      hint.element.querySelector('a').click(); await sleep(100);
+      step('next step: shows the chosen line and opens Cardscale on the downloads page',
+        /Cardscale/.test(hint.element.querySelector('.bcs-next-step__text').textContent) && opened.at(-1) === '/downloads/#cardscale', opened.join(' '));
+      hint.element.querySelector('button').click();
+      step('next step: closed for good with ×', !$('#success .bcs-next-step') && mountNextStep(box, { storage, tools: liveTools }) === null);
       setToolOpener((p) => xapi.site.open(p));
     }
     // Reports: totals from main match the shipments log (cancelled left out), charts drawn, export asks first.
@@ -394,9 +415,39 @@ api.onAutotest(async (spec) => {
       closeModal();
       { await openDoc('privacy'); await sleep(200);
         step('v0.4: Privacy names the file requested', /\/downloads\/stamp-n-ship\/updates\.json/.test($('#modal').textContent)); closeModal(); }
+      // v0.4.1 Legal's French proofread: typography, real labels, dates, the question in French too.
+      {
+        const plainGap = / [:;?!%»]|« /;
+        const flat = (x) => x.replace(/\s+/g, ' ');   // \s also takes the non-breaking spaces: for wording checks only
+        const frText = () => [...document.querySelectorAll('#modal [lang="fr"]')].map(x => x.textContent.replace(/\/Users\/\S+/g, '')).join(' ');
+        await openDoc('terms'); await sleep(300);
+        const t = frText();
+        step('fr: Terms in French use non-breaking spaces before : ; ? ! % and inside « »', t.length > 500 && !plainGap.test(t), (t.match(/.{12}(?: [:;?!%»]|« ).{6}/) || [''])[0]);
+        step('fr: Terms date written in French', /Version du 1er décembre 2026/.test(t));
+        step('fr: Terms name the real Settings label and the corrected lines', /dans Settings/.test(flat(t)) && !/Réglages/.test(t) && /Dans la limite permise par la loi/.test(flat(t)) && /peut la renvoyer/.test(flat(t)));
+        document.querySelector('#modal section[lang="fr"]').scrollIntoView({ block: 'start' });
+        await shot('10-terms-fr-1280');
+        closeModal();
+        await openDoc('privacy'); await sleep(300);
+        const pv = frText();
+        step('fr: Privacy in French has the typography too', pv.length > 500 && !plainGap.test(pv), (pv.match(/.{12}(?: [:;?!%»]|« ).{6}/) || [''])[0]);
+        step('fr: Privacy has its own date (3 Dec) and the real button names', /Version du 3 décembre 2026/.test(flat(pv)) && /« Check now »/.test(flat(pv))
+          && !/Vérifier maintenant|Réglages|l’interrupteur/.test(pv) && /La requête porte sur un seul fichier/.test(flat(pv)), flat(pv).slice(0, 80));
+        closeModal();
+        const asked = askConsentIfNeeded({ consent: null }); await sleep(400);
+        const q = frText();
+        step('fr: the daily-check question is in French too, with what is sent, to whom, how often and how to switch it off',
+          /Vérifier les mises à jour une fois par jour/.test(flat(q)) && /adresse IP/.test(flat(q)) && /Blackcore Supply/.test(q) && /une fois par jour/.test(flat(q))
+          && /désactiver cette vérification à tout moment dans Settings/.test(flat(q)) && !plainGap.test(q));
+        step('fr: its buttons say Non and Oui in the same weight', /Non/.test($('#consentNo').textContent) && /Oui/.test($('#consentYes').textContent)
+          && Math.abs($('#consentNo').offsetWidth - $('#consentYes').offsetWidth) < 2);
+        $('#consentNo').click(); await asked;
+      }
       step('v0.4: answering saves the choice', (await updatesApi().status()).consent === false);
       await shot('7-sidemenu-1280');
     }
+    // v0.4.1 re-audit after the motion pass: contrast, names, focus rings on every screen and dialog; frame times.
+    await autotestA11y(step, shot);
     // Stamp size: another size asks first; "Use 100%" puts it back, "Use n%" saves it and the acknowledgement.
     {
       show('settings'); await sleep(600);
@@ -430,6 +481,310 @@ api.onAutotest(async (spec) => {
   api.autotestDone(result);
 });
 
+
+/* ================================================================= envelope design (logo and fonts) */
+// Through the real api.design and api.envelope. A scripted run adds the repo's test logo and font without a picker.
+async function autotestDesign(step, shot) {
+  const host = $('#settingsDesign');
+  await renderDesign(); await sleep(200);
+  step('design: Settings shows Envelope design, no logo, Helvetica for both addresses', !!host && /Add logo/.test(host.textContent)
+    && $('[data-design="font_sender"]').value === 'Helvetica' && $('[data-design="font_recipient"]').value === 'Helvetica');
+  const recipient = { name: 'Zofia Łukasiewicz', line1: 'ul. Przykładowa 7', postcode: '00-001', city: 'Łódź', countryCode: 'PL' };
+  const before = await api.envelope.preview({ size: 'C6', recipient });
+  step('design: without a font that has Ł, the preview says letters print simplified', before.changedText === true);
+  const logo = await api.design.addLogo('fixture');
+  const font = await api.design.addFont('fixture');
+  step('design: the logo and the font are added', !!(logo && logo.logo) && font && font.info.fonts.length === 1);
+  await renderDesign(); await sleep(200);
+  const pick = $('[data-design="font_recipient"]');
+  pick.value = `file:${font.id}`; pick.dispatchEvent(new Event('change')); await sleep(300);
+  S.settings = await api.settings();
+  step('design: the recipient font is saved', S.settings.font_recipient === `file:${font.id}`);
+  step('design: Settings shows the logo, its size and the font', !!host.querySelector('img.designlogo') && !!$('[data-design="logo_size"]')
+    && [...pick.options].some(o => o.textContent === 'LiberationSans-Regular'));
+  {
+    const c = contrastScan(host), n = nameScan(host), f = focusScan(host);
+    step('design: contrast, names and focus rings pass', !c.failures.length && !n.missing.length && !f.weak.length,
+      JSON.stringify({ c: c.failures.slice(0, 2), n: n.missing.slice(0, 2), f: f.weak.slice(0, 2) }));
+  }
+  host.scrollIntoView({ block: 'start' }); await sleep(300);
+  await shot('12-design-settings-1280');
+  const after = await api.envelope.preview({ size: 'C6', recipient });
+  const text = (b) => new TextDecoder('latin1').decode(b);
+  step('design: the envelope carries the logo and the font, and prints Ł as typed', after.bytes && after.changedText === false
+    && /\/Subtype \/Image/.test(text(after.bytes)) && /LiberationSans/.test(text(after.bytes))
+    && !(after.problems || []).some(p => /logo|font/i.test(p)), JSON.stringify(after.problems));
+  // What it looks like: mode B's preview is drawn from the same PDF.
+  show('new'); setMode('b'); setWhich('one'); await sleep(400);
+  Object.entries({ rcName: recipient.name, rcLine1: recipient.line1, rcLine2: '', rcPostcode: recipient.postcode, rcCity: recipient.city })
+    .forEach(([id, v]) => { $('#' + id).value = v; });
+  $('#rcCountry').value = 'PL'; $('#rcCountry').dispatchEvent(new Event('change')); await sleep(1500);
+  step('design: mode B draws the envelope with the logo', !!$('#envStage canvas') && $('#envStage').offsetParent !== null);
+  $('#envStage').scrollIntoView({ block: 'center' }); await sleep(300);
+  await shot('12-design-envelope-1280');
+  $('#envReset').click(); setWhich('many'); show('settings'); await sleep(500);     // back where the print steps left it
+  // Back to plain: the font removed puts the recipient back on Helvetica.
+  await api.design.removeFont(font.id);
+  const plain = await api.design.removeLogo();
+  step('design: removing the font and logo puts the envelope back as it was', !plain.logo && !plain.fonts.length
+    && (await api.settings()).font_recipient === 'Helvetica');
+}
+
+/* ================================================================= many envelopes from a list (v0.4.1) */
+// Through the real api.bulk and api.print. Invented names and addresses only; the scripted run's printer is a
+// pretend one that never sends a job. Each envelope must use its own stamp.
+async function autotestBulk(step, shot) {
+  window.resizeTo(1280, 800); await sleep(300);
+  show('new'); setMode('b'); await sleep(300);
+  setWhich('many'); await sleep(500);
+  step('bulk: "Many from a list" opens in mode B', !$('#bMany').classList.contains('hidden') && $('#bOne').classList.contains('hidden'));
+  const summary = await api.stampSummary();
+  const best = (scope) => summary.filter(r => r.available > 0 && S.products.find(p => p.id === r.product_id && p.scope === scope && p.printable !== false))
+    .sort((x, y) => y.available - x.available)[0];
+  const dom = best('domestic'), intl = best('international');
+  const pick = (id, prod) => { if (prod) { $(id).value = prod.product_id; } };
+  pick('#bulkDom', dom); pick('#bulkIntl', intl);
+  $('#bulkText').value = [
+    'Name\tAddress\tPostcode\tCity\tCountry\tOrder',
+    'Camille Exemple\t17 Rue Fictive des Essais\t69003\tLyon\tFrance\t',
+    'Alex Test\t5 Rue Imaginaire\t75011\t\tFrance\t',
+    'Sam Example\t1 Test Road\tSW1A 1AA\tLondon\tUnited Kingdom\t',
+    'Łukasz Proefmann\tTeststraße 9\t10115\tBerlin\tAllemagne\t',
+    'Иван Петров\t3 Rue Fictive\t75003\tParis\tFrance\t',
+    'Rae Repeat\t8 Rue Fictive\t75004\tParis\tFrance\tMODEB-1',
+  ].join('\n');
+  $('#bulkRead').click();
+  const K = bulkState();
+  const quiet = async (ms = 8000) => { const t0 = Date.now(); await sleep(150); while (Date.now() - t0 < ms && K.rows.some(x => x.status === 'checking')) await sleep(100); await sleep(150); };
+  await quiet();
+  step('bulk: one row per line, read by the main process', K.rows.length === 6, K.rows.map(r => `${r.index}:${r.status}`).join(' '));
+  const [rA, rB, rC, rD, rE, rF] = K.rows;
+  // Audit N37: letters the envelope cannot print block the row; simplified ones (Ł to L) only say how they print.
+  step('bulk: Cyrillic letters block the row, which says to retype them', rE.status === 'fix' && /cannot be printed as typed/.test(rE.problems.join(' '))
+    && /Retype/.test(document.querySelector(`tr.bk-row[data-row="${rE.id}"]`).textContent)
+    && !!document.querySelector(`tr.bk-edit[data-for="${rE.id}"] .bk-printsas.bad`), rE.problems.join(' '));
+  step('bulk: a letter that loses its stroke (Ł) does not block and says how it prints', rD.status === 'ready' && (rD.changedLines || []).some(l => /Lukasz/.test(l.to)),
+    JSON.stringify(rD.changedLines));
+  document.querySelector(`tr.bk-edit[data-for="${rE.id}"]`).scrollIntoView({ block: 'center' });
+  document.querySelector('#success [data-succ="x"]')?.click();
+  await shot('11-bulk-unprintable-1280');
+  const nameE = document.querySelector(`[data-edit="${rE.id}"][data-key="name"]`);
+  nameE.value = 'Ivan Petrov'; nameE.dispatchEvent(new Event('change', { bubbles: true }));
+  await quiet();
+  step('bulk: retyping the name in Latin letters makes the row ready', rE.status === 'ready', `${rE.status} ${rE.problems.join(' ')}`);
+  // Audit N39: an order already stamped is confirmed on its own row.
+  step('bulk: an order already stamped waits, with its own button', rF.status === 'fix' && /already stamped/.test(rF.problems.join(' '))
+    && !!document.querySelector(`[data-repeat="${rF.id}"]`), rF.problems.join(' '));
+  document.querySelector(`[data-repeat="${rF.id}"]`).click(); await quiet();
+  step('bulk: confirming that one order makes its row ready and is sent as that order only', rF.status === 'ready' && bulkState().repeatOrders.has('MODEB-1') && bulkState().repeatOrders.size === 1,
+    `${rF.status} ${rF.problems.join(' ')}`);
+  step('bulk: a row with a missing city says so and opens for fixing', rB.status === 'fix' && rB.problems.some(p => /city/i.test(p))
+    && !!document.querySelector(`tr.bk-edit[data-for="${rB.id}"]`), rB.problems.join(' '));
+  step('bulk: outside the EU waits for the counter', rC.status === 'fix' && /counter/i.test(rC.problems.join(' ')) && /Counter/.test(document.querySelector(`tr.bk-row[data-row="${rC.id}"]`).textContent),
+    rC.problems.join(' '));
+  step('bulk: a country written in French is understood', rD.data.countryCode === 'DE', `${rD.data.country} -> ${rD.data.countryCode}`);
+  // Fix B in place: type the city.
+  const city = document.querySelector(`[data-edit="${rB.id}"][data-key="city"]`);
+  city.value = 'Paris'; city.dispatchEvent(new Event('change', { bubbles: true }));
+  await quiet();
+  step('bulk: fixing the city in place makes the row ready', rB.status === 'ready', `${rB.status} ${rB.problems.join(' ')}`);
+  step('bulk: once read, the paste box folds into one line', getComputedStyle($('#bMany .bk-paste')).display === 'none' && !!$('#bulkReadNote').textContent);
+  document.querySelector(`[data-close="${rB.id}"]`)?.click(); await quiet();
+  document.querySelector(`tr.bk-row[data-row="${rA.id}"] td:nth-child(2)`).click();
+  const pvA = () => document.querySelector(`.bk-pv[data-pv="${rA.id}"] canvas`);
+  for (let i = 0; i < 40 && !pvA(); i++) await sleep(100);
+  step('bulk: opening a row shows its envelope next to its fields', !!pvA());
+  step('bulk: stock is counted across the list', /needed, \d+ in stock/.test($('#bulkSummary').textContent), $('#bulkSummary .bk-stock')?.textContent);
+  document.querySelector('#success [data-succ="x"]')?.click();
+  $('#bWhich').scrollIntoView({ block: 'start' });
+  await shot('8-bulk-list-1280');
+  {
+    const c = contrastScan($('#bMany')), n = nameScan($('#bMany')), f = focusScan($('#bMany'));
+    step('bulk: contrast, names and focus rings pass on the list screen', !c.failures.length && !n.missing.length && !f.weak.length,
+      JSON.stringify({ c: c.failures.slice(0, 2), n: n.missing.slice(0, 2), f: f.weak.slice(0, 2) }));
+  }
+  const ready = K.rows.filter(r => r.status === 'ready');
+  step('bulk: Create counts the ready rows and the postage', ready.length >= 2 && $('#bulkCreate').textContent.includes(`Create ${ready.length} envelopes`) && !$('#bulkCreate').disabled,
+    $('#bulkCreate').textContent);
+
+  // Printing goes through the real api.print, watched on the way.
+  const printCalls = [];
+  setPrintBackend({
+    printers: () => api.print.printers(),
+    media: (p) => api.print.media(p),
+    files: async (paths, o) => { const plan = await api.print.files(paths, o); printCalls.push({ paths, o, plan }); return plan; },
+  });
+  // Create: asks once, then the batch.
+  const usedBefore = (await api.stampSummary()).reduce((n, r) => n + (r.used || 0), 0);
+  const shipsBefore = (await api.shipments()).length;
+  $('#bulkCreate').click(); await sleep(300);
+  step('bulk: Create asks first, naming the stamps it uses', /Uses \d+ stamps?/.test($('#modal').textContent) && !!$('#bkYes'));
+  $('#bkYes').click();
+  let progressShot = false;
+  for (let i = 0; i < 600; i++) {
+    if (!progressShot && K.busy && K.rows.some(r => r.status === 'done')) { await api.autotestShot('8-bulk-progress-1280'); progressShot = true; }
+    if (!K.busy && i > 5) break;
+    await sleep(25);
+  }
+  await quiet();
+  $('#success').dispatchEvent(new MouseEvent('mouseenter'));
+  const done = K.rows.filter(r => r.status === 'done' || r.status === 'kept');
+  const used = (await api.stampSummary()).reduce((n, r) => n + (r.used || 0), 0);
+  const ships = await api.shipments();
+  step('bulk: every ready row was made', done.length === ready.length, `${done.length} of ${ready.length}`);
+  step('bulk: one stamp and one shipment per envelope', used - usedBefore === done.length && ships.length - shipsBefore === done.length,
+    `${used - usedBefore} stamps, ${ships.length - shipsBefore} shipments`);
+  const listed = ships.filter(x => done.some(r => r.output && x.output_pdf === r.output));
+  const made = await Promise.all(listed.map(x => api.shipment(x.id)));
+  const stampIds = made.flatMap(x => (x.stamps || []).map(st => st.id));
+  step('bulk: no stamp on two envelopes', stampIds.length === done.length && new Set(stampIds).size === stampIds.length, `${stampIds.length} stamps on ${listed.length} shipments`);
+  step('bulk: the counter row was left alone', rC.status === 'fix');
+  step('bulk: a made row cannot be sent again', done.every(r => !document.querySelector(`[data-open="${r.id}"]`))
+    && !$('#bulkCreate').textContent.includes(`Create ${done.length} `));
+  step('bulk: the success panel says they are ready to print', /ready to print/.test($('#success').textContent));
+  $('#bWhich').scrollIntoView({ block: 'start' });
+  await shot('8-bulk-done-1280');
+
+  // Print: the success panel's Print…, a printer, actual size, one copy of each. Earlier prints in this run
+  // remembered "Printer's setting"; cleared so the first-time choice (Envelope) shows.
+  await api.setSettings({ printer_media: '{}' });
+  const panelPrint = [...document.querySelectorAll('#success [data-succ]')].find(b => b.textContent === 'Print…');
+  step('print: the success panel offers Print…', !!panelPrint);
+  panelPrint.click(); await sleep(500);
+  const printers = await api.print.printers();
+  step('print: the dialog lists the printers, the default chosen', document.querySelectorAll('#prPrinter option').length === printers.length
+    && $('#prPrinter').value === (printers.find(x => x.isDefault) || printers[0]).name);
+  step('print: actual size and one copy of each, no copies count, no scaling choice',
+    /Actual size/.test($('#modal').textContent) && /One copy of each envelope/.test($('#modal').textContent)
+    && !$('#modal').querySelector('input[type="number"], [name*="cop" i], [id*="cop" i], [id*="scale" i]'));
+  {
+    const c = contrastScan($('#modal')), n = nameScan($('#modal')), f = focusScan($('#modal'));
+    step('print: contrast, names and focus rings pass in the dialog', !c.failures.length && !n.missing.length && !f.weak.length,
+      JSON.stringify({ c: c.failures.slice(0, 2), n: n.missing.slice(0, 2), f: f.weak.slice(0, 2) }));
+  }
+  // Tray and paper type: the printer's own lists, "Printer's setting" first, Envelope offered as the paper type.
+  step('print: tray and paper type come from the printer, Envelope chosen first',
+    !!$('#prTray') && $('#prTray').options[0].value === '' && [...$('#prTray').options].some(o => o.textContent === 'Rear Paper Feeder')
+    && !!$('#prType') && $('#prType').value === 'Envelope', JSON.stringify({ tray: $('#prTray') && $('#prTray').value, type: $('#prType') && $('#prType').value }));
+  $('#prTray').value = 'Rear';
+  await shot('9-print-1280');
+  $('#prGo').click(); await sleep(800);
+  const call = printCalls[0];
+  step('print: one call with the merged file, the printer, tray and paper type, no copies, nothing sent in a test run', printCalls.length === 1
+    && call.paths.length === 1 && /batch-.*\.pdf$/.test(call.paths[0]) && Object.keys(call.o).join() === 'printer,tray,type'
+    && call.o.tray === 'Rear' && call.o.type === 'Envelope'
+    && call.plan.copies === 1 && call.plan.sent === false && /Test run/.test($('#toast').textContent),
+    JSON.stringify({ paths: call && call.paths.map(x => x.split(/[\\/]/).pop()), o: call && call.o, copies: call && call.plan.copies, method: call && call.plan.method }));
+  if (call && call.plan.method === 'cups') {
+    const a = call.plan.lpArgs.join(' ');
+    step('print: lp is told the tray, the paper type and the envelope size, before the file, still at actual size',
+      /-o print-scaling=none -o fit-to-page=false -o InputSlot=Rear -o MediaType=Envelope -o PageSize=EnvC6 \S*batch-/.test(a), a);
+  }
+  // Audit N36: a second print asks "Print again?"; No sends nothing, Yes sends it as a logged reprint.
+  $('#bulkPrint').click(); await sleep(500);
+  step('print: the tray and paper type used last on this printer come back', $('#prTray').value === 'Rear' && $('#prType').value === 'Envelope');
+  $('#prGo').click(); await sleep(800);
+  step('print: printing it again asks first, saying when it was printed', !!$('#rpNo') && /Print again\?/.test($('#modal').textContent)
+    && /Already printed/.test($('#modal').textContent) && printCalls.length === 2 && printCalls[1].plan.alreadyPrinted && printCalls[1].plan.alreadyPrinted.length > 0
+    && document.activeElement === $('#rpNo'), JSON.stringify(printCalls[1] && printCalls[1].plan.alreadyPrinted));
+  await shot('9-reprint-1280');
+  $('#rpNo').click(); await sleep(300);
+  step('print: "Don’t print" sends nothing more', printCalls.length === 2 && /Not printed again/.test($('#toast').textContent));
+  $('#bulkPrint').click(); await sleep(500); $('#prGo').click(); await sleep(800);
+  $('#rpYes').click(); await sleep(800);
+  const re = printCalls[3];
+  step('print: the reprint keeps the tray and paper type', re && re.o.tray === 'Rear' && re.o.type === 'Envelope');
+  step('print: "Print again" sends it once more as a reprint, logged', printCalls.length === 4 && re && re.o.reprint === true && re.plan.reprint === true
+    && !re.plan.alreadyPrinted && /reprint/.test($('#toast').textContent), JSON.stringify(re && { o: re.o, reprint: re.plan.reprint }));
+  // Settings: the default printer.
+  show('settings'); await sleep(800);
+  const setP = $('#setPrinter');
+  step('print: Settings lists the printers after "System default"', !!setP && setP.options[0].value === '' && setP.options.length === printers.length + 1);
+  setP.value = printers[0].name; setP.dispatchEvent(new Event('change')); await sleep(300);
+  step('print: the default printer is saved', (await api.settings()).default_printer === printers[0].name);
+  setP.closest('.setrow').scrollIntoView({ block: 'center' });
+  await shot('9-settings-printer-1280');
+  setP.value = ''; setP.dispatchEvent(new Event('change')); await sleep(300);
+  step('print: back to the system default', (await api.settings()).default_printer === '');
+  await autotestDesign(step, shot);
+  S.settings = await api.settings();
+  setPrintBackend(null);
+  step('print: without printing in the main process, no Print buttons', !canPrint() && printButtonHtml('x') === '');
+  setPrintBackend(api.print);
+  show('new');
+  $('#bulkClear').click(); setWhich('one');
+}
+
+/* ================================================================= accessibility and speed (v0.4.1) */
+// Each screen and dialog: text contrast (4.5:1, large 3:1), every control named, no positive tabindex, a focus
+// ring of 3:1 on every reachable control. Then frame times of the entrances and launch-to-interactive.
+async function autotestA11y(step, shot) {
+  const report = { screens: {}, frames: {}, launch: {} };
+  const audit = (name, root = document.body) => {
+    const c = contrastScan(root), n = nameScan(root), f = focusScan(root);
+    report.screens[name] = { texts: c.checked, minContrast: c.min, minAt: c.minAt, controls: n.checked, rings: f.checked };
+    if (c.failures.length || n.missing.length || n.positive.length || f.weak.length)
+      console.log(`[autotest] [a11y] ${name} ` + JSON.stringify({ contrast: c.failures, unnamed: n.missing, positive: n.positive, weakRing: f.weak }));
+    return { c, n, f };
+  };
+  const all = [];
+  const screens = [['dashboard'], ['new', 'a'], ['new', 'b'], ['inventory'], ['shipments'], ['addresses'], ['reports'], ['updates'], ['settings']];
+  for (const [v, mode] of screens) {
+    show(v); await sleep(500);
+    if (mode) { setMode(mode); await sleep(400); }
+    all.push([mode ? `${v}-${mode}` : v, audit(mode ? `${v} (${mode.toUpperCase()})` : v, $('#main'))]);
+  }
+  all.push(['rail', audit('side menu', document.querySelector('.rail'))]);
+  // Envelope size is a radio group: one Tab stop, arrows move the choice.
+  show('new'); setMode('b'); await sleep(400);
+  const tabStops = () => [...document.querySelectorAll('#envSizes .size')].filter(b => b.tabIndex === 0).map(b => b.dataset.size);
+  const before = tabStops();
+  $('#envSizes').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); await sleep(400);
+  const after = tabStops();
+  step('a11y: envelope size is one Tab stop and the arrows move it', before.length === 1 && after.length === 1 && before[0] !== after[0]
+    && document.activeElement.dataset.size === after[0], `${before} -> ${after}`);
+  $('#envSizes').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); await sleep(300);
+  // Dialogs: shortcuts, a legal document, the daily-check question, the success panel, the intro.
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true })); await sleep(400);
+  all.push(['shortcuts', audit('shortcuts dialog', $('#modal'))]); closeModal();
+  await openDoc('privacy'); await sleep(300);
+  all.push(['privacy', audit('privacy dialog', $('#modal'))]); closeModal();
+  const asked = askConsentIfNeeded({ consent: null }); await sleep(400);
+  const consentFocusOnCard = document.activeElement && document.activeElement.classList.contains('sheetcard');
+  all.push(['consent', audit('daily-check question', $('#modal'))]);
+  $('#consentNo').click(); await asked;
+  step('a11y: the daily-check question opens with focus on the dialog, neither answer chosen', consentFocusOnCard);
+  showSuccess('Envelope ready to print', 'Logged in Shipments.', [{ label: 'Show in folder', run: () => {} }]); await sleep(600);
+  all.push(['success', audit('success panel', $('#success'))]);
+  const intro = playIntro({ force: true }); await sleep(500);
+  all.push(['intro', { c: contrastScan($('#intro')), n: { missing: [], positive: [] }, f: { weak: [] } }]);
+  await intro;
+
+  const bad = (k) => all.flatMap(([name, r]) => r[k.split('.')[0]][k.split('.')[1]].map(x => `${name}: ${typeof x === 'string' ? x : `${x.at} ${x.ratio}:1`}`));
+  step('a11y: text contrast meets 4.5:1 (large 3:1) on every screen and dialog', !bad('c.failures').length, bad('c.failures').slice(0, 4).join(' | '));
+  step('a11y: every control on every screen and dialog has a name', !bad('n.missing').length, bad('n.missing').slice(0, 4).join(' | '));
+  step('a11y: no positive tabindex anywhere', !bad('n.positive').length, bad('n.positive').join(' | '));
+  step('a11y: every reachable control shows a focus ring of 3:1 or more', !bad('f.weak').length, bad('f.weak').slice(0, 4).join(' | '));
+
+  // Reduced motion: one rule switches off every animation and transition, pseudo-elements included.
+  const rules = [...document.styleSheets].flatMap(sh => { try { return [...sh.cssRules]; } catch { return []; } });
+  const rm = rules.filter(r => r.media && /prefers-reduced-motion:\s*reduce/.test(r.media.mediaText)).flatMap(r => [...r.cssRules]);
+  const important = (r, p, v) => r.style && r.style.getPropertyValue(p) === v && r.style.getPropertyPriority(p) === 'important';
+  step('a11y: reduced motion turns off every animation and transition', rm.some(r => /^\*/.test(r.selectorText) && /::before/.test(r.selectorText)
+    && important(r, 'animation-name', 'none') && important(r, 'transition-property', 'none')));
+  step('a11y: reduced motion skips the intro', rm.some(r => r.selectorText === '.intro-overlay' && /display: none/.test(r.cssText)));
+
+  // Frames: the entrances people see most. In a hidden window Chromium may pace frames itself; see DIRECTION.md.
+  report.frames.screen = await frameStats(async () => { show('inventory'); await sleep(20); show('dashboard'); });
+  report.frames.modes = await frameStats(async () => { S.mode = null; show('new'); });
+  report.frames.success = await frameStats(async () => showSuccess('Envelope ready to print', 'Logged in Shipments.'));
+  report.frames.intro = await frameStats(() => playIntro({ force: true }), 300);
+  report.launch = { interactiveMs: Math.round(window.__interactiveMs || 0), interactiveEpoch: window.__interactiveEpoch || 0 };
+  console.log('[autotest] [a11y-report] ' + JSON.stringify(report));
+  step('speed: launch to interactive under 1.5 s (renderer, without the intro)', report.launch.interactiveMs > 0 && report.launch.interactiveMs < 1500, `${report.launch.interactiveMs} ms`);
+  step('speed: no long frames in the entrances (p95 under 25 ms)', Object.values(report.frames).every(f => f.p95 < 25),
+    Object.entries(report.frames).map(([k, f]) => `${k} p95 ${f.p95} ms, ${f.fps} fps`).join('; '));
+}
 // v0.3.0 APIs through the real preload and main process: terms, the site link, the address
 // book and creating an envelope in the app (mode B). Invented addresses only.
 /**
@@ -524,6 +879,17 @@ async function autotestModeB(step) {
   try { await api.site.open('https://example.com/?utm_source=x'); } catch { refused = true; }
   step('site: any other address is refused', refused);
 
+  // v0.4.1 bulk envelopes through the real preload and main process: parse and check only.
+  {
+    const parsed = await api.bulk.parse('Nom;Adresse;Code postal;Ville;Pays\nClient Fictif;1 Rue Fictive;75001;Paris;France\nFar Away;2 Rue Fictive;12345;Nowhere;Atlantis\n');
+    step('bulk: a pasted list is parsed, with each row\'s problems', parsed.rows.length === 2 && parsed.header && !parsed.rows[0].problems.length
+      && parsed.rows[1].problems.some(x => /Unknown country/.test(x)));
+    const reservedBefore = (await api.stamps({ status: 'reserved' })).length;
+    const pv = await api.bulk.preview(parsed.rows, { size: 'C6' });
+    step('bulk: the preview checks each row and reserves nothing', pv.rows.length === 2 && !pv.rows[1].ready
+      && (await api.stamps({ status: 'reserved' })).length === reservedBefore, `${pv.ready} ready`);
+  }
+
   // v0.4 update checks through the real preload and main process; the feed is a local synthetic
   // file (SS_AUTOTEST_UPDATES_FEED), never the network.
   {
@@ -583,6 +949,40 @@ async function autotestModeB(step) {
     (await api.stampSummary()).reduce((n, r) => n + (r.used || 0), 0) === usedBefore + 1);
   // The window cannot record a shipment itself any more (db:commitShipment is gone); the reuse check is a main-side test.
   step('envelope: the window has no way to record a shipment itself', typeof api.commitShipment !== 'function');
+  // v0.4.1 printing: scripted runs see one fake printer and never send a job.
+  {
+    const printers = await api.print.printers();
+    step('print: a scripted run lists only its fake printer', printers.length === 1 && printers[0].isDefault, printers.map(p => p.name).join());
+    let two = false;
+    try { await api.print.files([made.outputPath], { copies: 2 }); } catch (e) { two = /One copy/.test(e.message); }
+    step('print: two copies are refused (audit N36)', two);
+    // Two requests at the same moment (audit N41): main runs them one at a time, so only one goes through.
+    const both = await Promise.all([api.print.files([made.outputPath], {}), api.print.files([made.outputPath], {})]);
+    const plan = both.find(r => !r.alreadyPrinted) || both[0];
+    step('print: two requests at once: one goes through, the other is told it was already printed',
+      both.filter(r => !r.alreadyPrinted).length === 1 && both.filter(r => r.alreadyPrinted).length === 1);
+    step('print: a made envelope is accepted, one copy, at actual size, and nothing is sent', !plan.sent && plan.copies === 1 && plan.files === 1
+      && !plan.alreadyPrinted && (plan.method !== 'cups' || (plan.lpArgs.includes('print-scaling=none') && plan.lpArgs.includes('fit-to-page=false'))), plan.method);
+    const second = await api.print.files([made.outputPath], {});
+    step('print: printing it again needs a reprint: nothing happens, and when it was printed is said',
+      second.alreadyPrinted && second.alreadyPrinted.length === 1 && !!second.alreadyPrinted[0].printedAt && second.lpArgs === undefined);
+    const re = await api.print.files([made.outputPath], { reprint: true });
+    step('print: a confirmed reprint goes through', re.reprint === true && !re.alreadyPrinted);
+    const outBefore = (await api.settings()).output_dir;
+    await api.setSettings({ output_dir: '/', watch_dir: '/' });
+    const after = await api.settings();
+    step('print: the window cannot move the output or watched folder through the settings call (audit N35)',
+      after.output_dir === outBefore && after.watch_dir !== '/');
+    let outside = false;
+    try { await api.print.files(['/etc/hosts.pdf'], {}); } catch { outside = true; }
+    step('print: a file outside the output folder is refused', outside);
+    // The Windows path (Chromium, pages drawn at 600 dpi) printed into a PDF: same page size, nothing scaled.
+    const g = await api.autotestPrintGeometry(made.outputPath);
+    const same = g.printed.length === g.source.length && g.printed.every((p, i) => Math.abs(p.width - g.source[i].width) < 1 && Math.abs(p.height - g.source[i].height) < 1);
+    const dpi = g.drawnPx[0] && Math.round(g.drawnPx[0][0] / (g.source[0].width / 72));
+    step('print: the Windows path keeps the exact page size and draws at 600 dpi', same && dpi === 600,
+      `${g.source.map(p => `${p.width.toFixed(1)}x${p.height.toFixed(1)}`).join()} -> ${g.printed.map(p => `${p.width.toFixed(1)}x${p.height.toFixed(1)}`).join()} @${dpi}dpi`);
+  }
   if (pick.available > 1) {
     const second = await api.envelope.create({ ...spec, size: 'C6', orderId: 'MODEB-2' });
     step('envelope: a second envelope gets a different stamp', second.stamp.id !== made.stamp.id && second.stamp.code !== made.stamp.code);
@@ -602,7 +1002,7 @@ async function autotestModeB(step) {
 /* ================================================================= boot */
 (async function boot() {
   wireChrome();
-  wireDashboard(); wireNewShipment(); wireShipmentA(); wireShipmentB();
+  wireDashboard(); wireNewShipment(); wireShipmentA(); wireShipmentB(); wireBulk();
   wireInventory(); wireShipments(); wireAddresses(); wireReports(); wireSettings(); wireBrand(); wireUpdates();
   try {
     S.settings = await api.settings();
@@ -636,5 +1036,6 @@ async function autotestModeB(step) {
   } catch (e) {
     fatal('Could not start', e);
   }
+  window.__interactiveMs = performance.now(); window.__interactiveEpoch = Date.now();
   booted();
 })();

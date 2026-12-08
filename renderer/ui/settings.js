@@ -6,6 +6,9 @@ import { $, $$, S, esc, toast, plural, registerView, placement, openModal, close
 import { refreshBanner, openSite, openShortcuts } from './chrome.js';
 import { updatesApi, setDailyCheck } from './updates.js';
 import { assignAll, renderQueue } from './shipment-a.js';
+import { canPrint, fillDefaultPrinter } from './print.js';
+import { renderDesign } from './design.js';
+import { fr } from './legal.js';
 
 const NUMERIC = { stamp_scale_pct: [20, 300], margin_top_mm: [0, 50], margin_right_mm: [0, 50],
   multi_gap_mm: [0, 30], safe_padding_mm: [0, 20], low_stock_threshold: [0, 1000], max_stamps: [1, 6] };
@@ -47,7 +50,8 @@ export function scaleNotice(pct) {
   return new Promise(resolve => {
     openModal(card('Print stamps at another size?', `${esc(pct)}% instead of 100%`,
       `<p>Your postal service’s terms, or the law where you post, may not allow a stamp to be changed, including its size. Check them before you post.</p>
-       <p style="margin-top:8px">100% keeps the stamp exactly as bought.</p>`,
+       <p style="margin-top:8px">100% keeps the stamp exactly as bought.</p>
+       <p class="muted" lang="fr" style="margin-top:12px">${fr`Les conditions de votre service postal, ou la loi du lieu d’envoi, peuvent interdire de modifier un timbre, y compris sa taille. Vérifiez-les avant d’envoyer.`}</p>`,
       '<span class="spacer"></span><button id="rsKeep" data-esc>Use 100%</button><button class="primary" id="rsGo">Use ' + esc(pct) + '%</button>'));
     const done = async (ok) => {
       S.settings = await api.setSettings(ok ? { stamp_scale_pct: String(pct), scale_notice_ack_pct: String(pct) } : { stamp_scale_pct: '100' });
@@ -94,6 +98,7 @@ async function renderSettings() {
     row('Watched folder', `<span class="mono" title="${esc(s.watch_dir || '')}">${esc(s.watch_dir || 'None')}</span><button class="small" id="btnWatchDir">Change</button><button class="small" id="btnWatchOpen">Open</button>`),
     row('Watch that folder', toggle('watch_enabled'), 'Files in <b>1 - Stamps to import</b> or <b>2 - Envelopes to stamp</b> are picked up, even if the app was closed, and moved to <b>Done</b> once processed.'),
     row('Open PDF after printing', toggle('open_pdf_after_generate')),
+    ...(canPrint() ? [row('Default printer', '<select id="setPrinter"></select>', 'Envelopes print at actual size, one copy of each. You can pick another printer each time.')] : []),
     row('Default domestic postage', productSelect('default_domestic_product', 'domestic')),
     row('Default international postage', productSelect('default_international_product', 'international')),
     row('Low-stock warning at', input('low_stock_threshold', 'short')),
@@ -130,6 +135,8 @@ async function renderSettings() {
     <div class="links"><button class="link" data-doc="terms">Terms</button><button class="link" data-doc="privacy">Privacy</button><button class="link" data-doc="licences">Licences</button><button class="link" id="aboutKeys">Keyboard shortcuts</button></div>
     </div>`;
   $('#aboutSite').onclick = openSite;
+  fillDefaultPrinter($('#setPrinter'));
+  renderDesign();
   updatesApi().status().then(st => { if ($('#setUpdDaily')) $('#setUpdDaily').checked = st.consent === true; }).catch(() => {});
   $('#setUpdDaily').onchange = (e) => setDailyCheck(e.target.checked).catch(err => toast(err.message, true));
   $('#aboutKeys').onclick = openShortcuts;
@@ -138,12 +145,12 @@ async function renderSettings() {
   if ($('#btnRestore')) $('#btnRestore').onclick = () => confirmRestore($('#restorePick').value);
   $('#btnWatchOpen').onclick = () => api.watchReveal();
   $('#btnWatchDir').onclick = async () => {
-    const d = await api.pickDir();
-    if (d) { S.settings = await api.setSettings({ watch_dir: d }); renderSettings(); toast('Watched folder moved.'); }
+    const s = await api.chooseFolder('watch');
+    if (s) { S.settings = s; renderSettings(); toast('Watched folder moved.'); }
   };
   $('#btnOutDir').onclick = async () => {
-    const d = await api.pickDir();
-    if (d) { S.settings = await api.setSettings({ output_dir: d }); renderSettings(); }
+    const s = await api.chooseFolder('output');
+    if (s) { S.settings = s; renderSettings(); }
   };
   $$('[data-set]').forEach(i => { i.onchange = async () => {
     const key = i.dataset.set;

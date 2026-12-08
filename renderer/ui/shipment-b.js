@@ -5,10 +5,11 @@
 import { loadPdf, renderPage, MM } from '../lib/pdfx.js';
 import { layoutStamps } from '../lib/compose.js';
 import { CELL_W, CELL_H } from '../lib/stampsheet.js';
-import { $, $$, S, esc, money, toast, showSuccess, show, placement, isCounterOnly, countryOptions, countryName, defaultProduct, debounce } from './core.js';
+import { $, $$, S, esc, money, toast, show, placement, isCounterOnly, countryOptions, countryName, defaultProduct, debounce } from './core.js';
 import { xapi, envelopeSizes } from './backend.js';
 import { refreshBanner } from './chrome.js';
 import { loadAddresses, addressLines } from './addresses.js';
+import { afterCreate, openPrint, printButtonHtml } from './print.js';
 
 const B = { size: 'C6', sizes: [], custom: null, productChosen: false, busy: false, acceptUpgrade: false, pv: null, tried: false };
 const val = (id) => $('#' + id).value.trim();
@@ -30,7 +31,11 @@ export async function renderEnvelopeForm() {
     <button type="button" class="size" role="radio" data-size="${esc(s.id)}" aria-checked="${s.id === B.size}">
       <span class="glyph" style="width:${Math.round(s.widthMm * k)}px;height:${Math.round(s.heightMm * k)}px${s.id === 'custom' ? ';border-style:dashed' : ''}"></span>
       <span class="nm">${esc(s.label)}</span><span class="mm">${s.id === 'custom' ? 'your size' : `${s.widthMm} x ${s.heightMm}`}</span></button>`).join('');
-  $$('#envSizes .size').forEach(b => { b.onclick = () => { B.size = b.dataset.size; renderEnvelopeForm(); }; });
+  // One stop in the Tab order, arrows move the choice (radio group pattern).
+  $$('#envSizes .size').forEach(b => {
+    b.tabIndex = b.dataset.size === B.size ? 0 : -1;
+    b.onclick = () => { B.size = b.dataset.size; renderEnvelopeForm(); };
+  });
   $('#envCustom').classList.toggle('hidden', B.size !== 'custom');
   if (B.custom) {
     $('#envW').placeholder = `${B.custom.minWidthMm} to ${B.custom.maxWidthMm}`;
@@ -217,8 +222,9 @@ async function create(e) {
     B.acceptUpgrade = false; B.tried = false;
     await fillProducts(); refreshBanner(); drawSketch(); realPreview();
     B.result = `<div class="msg ok"><b>Envelope created.</b> Stamp ${esc(res.stamp ? res.stamp.code || res.stamp.label : '')}${res.trackingNumber ? `, tracking <span class="mono">${esc(res.trackingNumber)}</span>` : ''}.
-      ${out ? `<span class="mono">${esc(String(out).split(/[\\/]/).pop())}</span>` : ''}</div>`;
-    showSuccess('Envelope ready to print', 'Logged in Shipments.', out ? [{ label: 'Show in folder', run: () => api.revealOutput(out) }] : []);
+      ${out ? `<span class="mono">${esc(String(out).split(/[\\/]/).pop())}</span>` : ''}${out && !res.kept ? printButtonHtml('envPrint') : ''}</div>`;
+    B.printFile = out && !res.kept ? out : null;
+    afterCreate({ title: 'Envelope ready to print', sub: 'Logged in Shipments.', file: B.printFile });
     if (out) { if (S.settings.open_pdf_after_generate === '1') await api.openOutput(out); else await api.revealOutput(out); }
     B.confirmRepeat = false;
   } catch (err) {
@@ -228,12 +234,22 @@ async function create(e) {
   } finally {
     B.busy = false; btn.textContent = 'Create & print';
     showState();
+    if ($('#envPrint')) $('#envPrint').onclick = () => openPrint({ file: B.printFile });
     const again = $('#envRepeat');
     if (again) again.onclick = () => { B.confirmRepeat = true; $('#envForm').requestSubmit(); };
   }
 }
 
 export function wireShipmentB() {
+  $('#envSizes').addEventListener('keydown', async (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const ids = $$('#envSizes .size').map(b => b.dataset.size);
+    B.size = ids[(ids.indexOf(B.size) + step + ids.length) % ids.length];
+    await renderEnvelopeForm();
+    $(`#envSizes .size[data-size="${B.size}"]`).focus();
+  });
   $('#envForm').addEventListener('submit', create);
   $('#envForm').addEventListener('input', (e) => { if (e.target.id !== 'envUpgrade') { B.confirmRepeat = false; update(); } });
   $('#rcCountry').addEventListener('change', async () => { B.productChosen = false; B.acceptUpgrade = false; await fillProducts(); update(); });

@@ -36,6 +36,13 @@ const DEFAULT_SETTINGS = {
   // Which terms version the user accepted, and when (ISO time). Empty until accepted.
   terms_accepted_version: '',
   terms_accepted_at: '',
+  // Envelope design (electron/design.js): the logo shows once a file is added; fonts default to Helvetica.
+  logo_enabled: '1',
+  logo_size: 'medium',
+  font_sender: 'Helvetica',
+  font_recipient: 'Helvetica',
+  // Tray and paper type last used on each printer, as JSON { "<printer>": { tray, type } } (electron/printmedia.js).
+  printer_media: '{}',
   // Set once the address book has been seeded from sender_name / sender_postcode.
   return_addresses_seeded: '0',
   // Update checks (v0.4): '' not asked yet, '1' daily checks allowed, '0' declined. State: JSON
@@ -56,6 +63,9 @@ function layout(userDataDir) {
     output: path.join(userDataDir, 'data', 'output'),
     staging: path.join(userDataDir, 'data', 'staging'),
     usedLedger: path.join(userDataDir, 'data', 'used-codes.log'),
+    // Append-only list of printed SD numbers (audit N42): kept outside the database, so restoring
+    // a backup does not forget prints made after it.
+    printedLog: path.join(userDataDir, 'data', 'printed-codes.log'),
     backups: path.join(userDataDir, 'data', 'backups'),
     dbFile: path.join(userDataDir, 'data', DB_NAME),
   };
@@ -76,6 +86,7 @@ function init(userDataDir) {
   // Order matters: a printable staged file must be gone (or recorded) before its stamp can
   // go back into stock (audit C2).
   lastRecovery = recoverStagedFiles();
+  loadPrintedLog();
   ledger = openLedger(paths.usedLedger, () => { const s = getSettings(); return [s.output_dir, s.watch_dir]; });
   ledger.load();
   backfillLedger();
@@ -230,6 +241,35 @@ function migrate() {
     stamp_id INTEGER NOT NULL REFERENCES stamps(id) ON DELETE CASCADE,
     PRIMARY KEY (shipment_id, stamp_id)
   );
+
+  -- v0.4.1 (audit N35): every PDF main wrote (envelopes, merged print files), by path and hash.
+  -- Only these, or a shipment's recorded output, can be printed from the app.
+  CREATE TABLE IF NOT EXISTS output_files (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    kind TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_output_files_path ON output_files(path);
+
+  -- v0.4.1 (audit N36): what was printed, and the SD numbers on it. A second print of any of
+  -- those stamps needs an explicit reprint, which is logged too.
+  CREATE TABLE IF NOT EXISTS print_log (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    printer TEXT,
+    copies INTEGER NOT NULL DEFAULT 1,
+    reprint INTEGER NOT NULL DEFAULT 0,
+    printed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  );
+  CREATE TABLE IF NOT EXISTS printed_codes (
+    print_id INTEGER NOT NULL REFERENCES print_log(id) ON DELETE CASCADE,
+    code TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_printed_codes_code ON printed_codes(code);
+  CREATE INDEX IF NOT EXISTS idx_print_log_sha ON print_log(sha256);
   `);
 }
 
@@ -254,6 +294,9 @@ function addColumns() {
   // The return address as printed (audit K3): an address edited or deleted later must not
   // change what an old shipment shows.
   add('shipments', 'return_address_text', 'TEXT');
+  // A print is logged before it is sent (audit N41): 'sending', then 'sent' or 'failed'.
+  add('print_log', 'status', "TEXT NOT NULL DEFAULT 'sent'");
+  add('print_log', 'error', 'TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS ix_ship_arrived ON shipments(arrived_at)');
 }
 
@@ -682,9 +725,77 @@ const inLedger = (code) => !!code && ledger.has(code);
 /** True when a code belongs to any stamp in the database (any status) or is in the ledger (N11). */
 const knownCode = (code) => !!code && (ledger.has(code) || !!db.prepare('SELECT 1 FROM stamps WHERE code = ?').get(code));
 
-/** The latest shipment already printed for an order id (not cancelled), or null (audit K2). */
-const shippedOrder = (orderId) => (orderId ? db.prepare(
-  `SELECT id, created_at FROM shipments WHERE order_id = ? AND status <> 'cancelled' ORDER BY id DESC LIMIT 1`).get(String(orderId)) || null : null);
+/* ---------------- files main made, and what was printed (v0.4.1) ---------------- */
+
+/** Remember a PDF main wrote. */
+function recordOutputFile({ path: file, sha256, kind }) {
+  db.prepare('INSERT INTO output_files (path, sha256, kind) VALUES (?, ?, ?)').run(String(file), String(sha256), kind || null);
+}
+/** True when main wrote this exact file (same path, same bytes), or it is a shipment's recorded output. */
+function isAppOutput(file, sha256) {
+  const made = db.prepare('SELECT 1 FROM output_files WHERE path = ? AND sha256 = ? LIMIT 1').get(String(file), String(sha256));
+  if (made) return 'recorded';
+  const ship = db.prepare('SELECT 1 FROM shipments WHERE output_pdf = ? LIMIT 1').get(String(file));
+  return ship ? 'shipment' : null;
+}
+/** code -> { printed_at, printer } from data/printed-codes.log (audit N42). */
+let printedFromFile = new Map();
+function loadPrintedLog() {
+  printedFromFile = new Map();
+  let text = '';
+  try { text = fs.readFileSync(paths.printedLog, 'utf8'); } catch { return; }
+  for (const line of text.split('\n')) {
+    try { const e = JSON.parse(line); if (e && e.code && !printedFromFile.has(e.code)) printedFromFile.set(e.code, { printed_at: e.at, printer: e.printer || null }); }
+    catch { /* a torn last line from a crash: skip it */ }
+  }
+}
+
+/**
+ * Earlier prints of any of these SD numbers, or of these exact bytes: [{ code?, path, printed_at,
+ * printer }]. A print that failed does not count; one still 'sending' (the app stopped mid-print)
+ * does. Prints restored away by a backup restore still count through data/printed-codes.log.
+ */
+function earlierPrints(codes, sha256) {
+  const list = [...new Set(codes || [])];
+  const byCode = list.length ? db.prepare(`SELECT pc.code, pl.path, pl.printed_at, pl.printer FROM printed_codes pc
+    JOIN print_log pl ON pl.id = pc.print_id WHERE pl.status <> 'failed' AND pc.code IN (${list.map(() => '?').join(',')})
+    ORDER BY pl.printed_at`).all(...list) : [];
+  const bySha = db.prepare("SELECT NULL AS code, path, printed_at, printer FROM print_log WHERE status <> 'failed' AND sha256 = ? ORDER BY printed_at").all(String(sha256));
+  const seen = new Set(byCode.map(x => x.code));
+  const fromFile = list.filter(c => !seen.has(c) && printedFromFile.has(c)).map(c => ({ code: c, path: null, ...printedFromFile.get(c) }));
+  return [...byCode, ...fromFile, ...bySha];
+}
+/** Log one print and the SD numbers it carries, before it is sent (status 'sending'). Returns its id. */
+function logPrint({ path: file, sha256, codes, printer, copies = 1, reprint = false, status = 'sending' }) {
+  return db.transaction(() => {
+    const id = db.prepare('INSERT INTO print_log (path, sha256, printer, copies, reprint, status) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(String(file), String(sha256), printer || null, copies, reprint ? 1 : 0, status).lastInsertRowid;
+    const add = db.prepare('INSERT INTO printed_codes (print_id, code) VALUES (?, ?)');
+    for (const c of new Set(codes || [])) add.run(id, c);
+    return Number(id);
+  })();
+}
+/** After the printer took it ('sent': its SD numbers also go to data/printed-codes.log) or not ('failed'). */
+function markPrint(id, status, error = null) {
+  if (status !== 'sent' && status !== 'failed') throw new Error('A print is sent or failed.');
+  db.prepare('UPDATE print_log SET status = ?, error = ? WHERE id = ?').run(status, error ? String(error).slice(0, 300) : null, id);
+  if (status !== 'sent') return;
+  const row = db.prepare('SELECT printed_at, printer FROM print_log WHERE id = ?').get(id);
+  const codes = db.prepare('SELECT code FROM printed_codes WHERE print_id = ?').all(id).map(r => r.code);
+  if (!codes.length || !row) return;
+  const text = codes.map(code => JSON.stringify({ code, at: row.printed_at, printer: row.printer })).join('\n') + '\n';
+  const fd = fs.openSync(paths.printedLog, 'a');
+  try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  for (const code of codes) if (!printedFromFile.has(code)) printedFromFile.set(code, { printed_at: row.printed_at, printer: row.printer });
+}
+const printLog = () => db.prepare('SELECT * FROM print_log ORDER BY id').all();
+
+/** The latest shipment already made for an order id (not cancelled), or null (audit K2); case and spaces ignored (audit N43). */
+const shippedOrder = (orderId) => {
+  const id = String(orderId ?? '').trim();
+  return id ? db.prepare(`SELECT id, created_at FROM shipments WHERE lower(trim(order_id)) = lower(?) AND status <> 'cancelled'
+    ORDER BY id DESC LIMIT 1`).get(id) || null : null;
+};
 
 /** Mark a shipment as arrived (or clear it). Returns the stored timestamp, or null. */
 const setArrived = (id, arrived) => {
@@ -858,4 +969,5 @@ module.exports = {
   commitShipment, shippedOrder, knownCode, inLedger, getStampByCode, voidCodes, searchShipments, getShipment, updateShipment, setArrived, dashboard,
   cleanAddress, listAddresses, getAddress, defaultAddress, saveAddress, removeAddress,
   setDefaultAddress, seedReturnAddress, termsStatus, acceptTerms,
+  recordOutputFile, isAppOutput, earlierPrints, logPrint, markPrint, printLog,
 };

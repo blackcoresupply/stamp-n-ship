@@ -212,3 +212,117 @@ LIMITS
   npm test and npm run test:ui green. Screenshots of every screen at 1280 x 800 and 1100 x 700 from
   the hidden test window (SHOTS=<folder> npm run test:ui). Reduced motion. No console errors. No
   network requests. Keyboard: tab through every screen, focus ring on every stop.
+
+10. ACCESSIBILITY AND SPEED RE-AUDIT AFTER THE MOTION PASS (v0.4.1, 3 Dec 2026)
+  Measured by the scripted run (npm run test:ui, renderer/ui/a11y-audit.js), on every screen
+  (Dashboard, New shipment A and B, Inventory, Shipments, Return addresses, Reports, Updates,
+  Settings), the side menu, and the dialogs (keyboard shortcuts, Privacy, the daily-check question,
+  the success panel, the intro). These are now test steps: a regression fails test:ui.
+
+  Contrast (WCAG 2.2: text 4.5:1, large text 3:1; disabled controls exempt)
+    1,007 text elements checked. Lowest on any screen: 6.1:1 (envelope size hint, success panel
+    sub-line); body copy at --ink3 on black is 6.7:1.
+    Slipped: the rail's "New" update badge was blue-ink on blue, 1.9:1 (#nav .count beat .count.upd).
+    Fixed: white on blue, 4.6:1.
+  Focus
+    Every reachable control (236 stops) draws a ring of 3:1 or more: 2 px --ink outline, 17:1 on
+    black. No positive tabindex anywhere.
+    The envelope size picker was 4 Tab stops with role="radio"; now one stop, arrows move the choice.
+    The daily-check question opens with focus on the dialog itself, neither answer chosen.
+  Names
+    Every control on every screen and dialog has an accessible name (246 checked).
+    Slipped: the badge's aria-label sat on a plain span, which screen readers ignore. Now visible
+    "New" plus hidden ": a newer version is out", so the button reads "Updates New: a newer version
+    is out".
+  Timing
+    The success panel left after 6 s even while you were reading it or tabbing to its buttons
+    (WCAG 2.2.1). Now it waits while the pointer or focus is on it, then leaves 6 s later.
+  Reduced motion
+    One rule turns off every animation and transition, ::before and ::after included; the intro is
+    not shown at all; JS-driven motion (view entrance, count-up, mode cards, banner, first-run, success
+    tick) checks reduceMotion() first. Checked from the live style sheets in the test.
+  Frames (rAF intervals while the entrance plays, 60 Hz display, hidden test window)
+    Screen change:       p50 16.7 ms, p95 17.7 ms, worst 17.7 ms, 0 dropped, 60 fps
+    New shipment cards:  p50 16.7 ms, p95 17.6 ms, worst 17.7 ms, 0 dropped, 60 fps
+    Success panel:       p50 16.7 ms, p95 17.5 ms, worst 17.7 ms, 0 dropped, 60 fps
+    Intro:               p50 16.7 ms, p95 17.3 ms, worst 17.7 ms, 0 dropped, 60 fps
+    Transform and opacity only, so nothing lays out during an entrance.
+  Launch to interactive
+    Renderer, page start to the Dashboard taking input: 90 to 120 ms over four runs (fresh data
+    folder, first launch, M-series Mac). The intro adds 1.1 s on a normal launch; any key or click
+    ends it.
+    Whole launch, from typing npm run test:ui to the Dashboard taking input: 0.94 s (an upper bound:
+    it includes npm, Node, writing the test fixtures and creating a fresh database).
+  Method notes
+    A hidden test window never has focus, so :focus-visible cannot match there; the check reads the
+    :focus-visible and :focus rules that apply to each control from the style sheets instead.
+    Contrast is measured against what is painted under the text (elementsFromPoint), so the
+    segmented control's sliding fill counts.
+
+11. MANY ENVELOPES FROM A LIST (v0.4.1, New shipment, mode B)
+  Mode B has a second switch under the A / B control: One envelope | Many from a list (same
+  segmented control, arrows move it).
+  Reading
+    A paste box (one envelope per line) and Import CSV. Tab (spreadsheet paste), semicolon (French
+    CSV) or comma, quotes as in CSV. A header line in English, French or German is recognised;
+    without one, columns go name, street, [building], postcode, city, [country]. "75011 Paris" in one
+    cell is split. Country by code or by name in any language the app knows; empty means France.
+    200 lines at a time. Once read, the paste box folds into one line (count, Change the list,
+    Import CSV) so the rows come up the screen.
+  Rows
+    Line, recipient (name, order number, address on one line), country, postage, status chip.
+    One size, one return address, one postage for France and one for abroad per list (as
+    api.bulk takes it), starting from the Settings defaults. Chips: Checking, Ready, Fix, Counter
+    (outside the EU), Retype (letters the envelope font cannot print), Making, ✓ Made. "When a
+    postage runs out, use the next dearer stamp" appears only when a row needs it.
+    Letters (audit N37): a row whose text would print as "?" (Cyrillic, Chinese, emoji) is blocked,
+    and its open row shows each line as typed → as printed under "Retype these in Latin letters"
+    (red outline); letters that only lose an accent or stroke (Ł → L) stay ready and say "Will print
+    as". Repeated orders (audit N39): each row with an order already stamped has its own "Stamp
+    order X again" button (and Undo); only those order ids go to bulk.create.
+    A row that needs fixing opens under itself with its fields and the reasons in red-outlined
+    sentences, fixed in place. Opening a ready row shows its envelope (the real preview, dashed STAMP
+    box) beside the fields.
+  Checks
+    The main process reads the list (api.bulk.parse: CSV bytes in UTF-8 or Windows-1252, or a
+    spreadsheet paste) and checks every row again (api.bulk.preview, reserves nothing), counting
+    stock across the list: more rows than stamps of a postage flags the extra rows, never the first.
+  Creating
+    "Create 3 envelopes · €11.48" asks once (stamps used, postage), then sends the batch
+    (api.bulk.create): the button sweeps with "Making 3 envelopes…", then the outcomes land row by
+    row (70 ms apart) as the button fills, "Made 2 of 3", each chip turning to ✓ Made with the row's
+    flash. Rows to fix are left out; if the batch stops, the rows after say so and keep their stamps.
+    A made row has no edit button and can never be sent again; the button is off during a batch.
+    One merged print file, the success panel, a backup after the batch, as in mode A.
+  Motion
+    Rows rise in once when the list is read (30 ms stagger, 12 at most); chips pop only when a row's
+    status changes. Found while building it: a screen kept its entrance class, so any table that
+    redrew (mode A's queue while printing too) replayed its rows' rise and went blank for a moment.
+    The class now comes off once the entrance has played (900 ms).
+
+12. PRINTING FROM THE APP (v0.4.1)
+  After envelopes are made (mode A, mode B, many from a list) the success panel and the result line
+  offer "Print…". The dialog: printer (Settings default if it is still there, else the system
+  default), and three plain facts with blue dots: actual size (never fitted to the page, or the stamp
+  is no longer its real size), one copy of each envelope, how to load the tray. Picking another
+  printer shows "Use this printer from now on". Print sends the file once and says where it went.
+  No copies count, on purpose: a second copy of an envelope is a paid stamp printed twice, which
+  the app must never make possible ("A paid stamp must never be usable twice"). A file already
+  sent is not offered again; if the printer jams, the dialog says to destroy the jammed envelope
+  before printing that page again from the file. Kept files (could not be moved) are never offered.
+  Settings, Output and folders: "Default printer" (System default, or one printer).
+  Through api.print.files(paths, { printer }), one copy. Main logs every print with its stamps
+  (audit N36): a second print of any of them comes back as alreadyPrinted and the screen asks
+  "Print again?" (when and where it was printed; only after a jam or misfeed; destroy the spoiled
+  envelope first; logged). "Don’t print" is the focused, primary answer; only "Print again" calls
+  again with reprint: true. A
+  test run's pretend printer sends nothing and the toast says so. After a real print the toast asks
+  to check the first envelope's stamp measures 63.1 x 33.5 mm (printing is not yet tried on a real
+  printer, docs/IPC.md).
+
+13. FRENCH (Legal's proofread, 3 Dec 2026)
+  Terms, Privacy, the daily-check question (now in French under the English, buttons in both
+  languages), the stamp-size notice and the Licences lines. French typography by one helper
+  (legal.js fr``): U+00A0 before : and % and inside « », U+202F before ; ? !, on the fixed text only.
+  The French names the real English labels (« Check now », Settings) until the app is translated.
+  Dates in French ("Version du 1er décembre 2026"); Privacy carries its own date (3 Dec).

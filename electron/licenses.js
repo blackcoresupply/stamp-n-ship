@@ -28,6 +28,8 @@ const NOTICES = [
   { id: 'pdf-lib-standard-fonts', title: '@pdf-lib/standard-fonts', license: 'MIT',
     src: 'node_modules/@pdf-lib/standard-fonts/LICENSE.md', file: 'pdf-lib-standard-fonts-LICENSE.txt' },
   { id: 'pdf-lib-upng', title: '@pdf-lib/upng', license: 'MIT', src: 'node_modules/@pdf-lib/upng/LICENSE', file: 'pdf-lib-upng-LICENSE.txt' },
+  // Ships without a licence file; the notice is kept in the repo (build/licenses).
+  { id: 'pdf-lib-fontkit', title: '@pdf-lib/fontkit', license: 'MIT', src: 'build/licenses/pdf-lib-fontkit-LICENSE.txt', file: 'pdf-lib-fontkit-LICENSE.txt' },
   // The interface's typeface (renderer/assets/fonts), so main's list covers everything shipped.
   { id: 'archivo', title: 'Archivo typeface', license: 'OFL-1.1',
     src: 'renderer/assets/fonts/OFL-Archivo.txt', file: 'archivo-OFL.txt' },

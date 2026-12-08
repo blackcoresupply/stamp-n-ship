@@ -5,6 +5,7 @@
 import { $, esc, toast, registerView, openModal, closeModal, card } from './core.js';
 import { openBcs } from './brand.js';
 import { openDoc } from './chrome.js';
+import { fr } from './legal.js';
 
 /** What changed in this build, shown when the feed's history does not cover it yet. */
 export const WHATS_NEW = [
@@ -94,8 +95,18 @@ export function askConsentIfNeeded(st) {
          <p style="margin-top:8px"><b>To whom:</b> Blackcore Supply, through its website host (Cloudflare).
            <b>How often:</b> once a day.</p>
          <p style="margin-top:8px">You can switch it off in Settings at any time, as easily as you switch it on.
-           “Check now” on the Updates tab works either way. <button class="link" id="consentPrivacy">Privacy</button></p>`,
-        '<div class="equal2"><button id="consentNo" data-esc>No</button><button id="consentYes">Yes, check daily</button></div>'));
+           “Check now” on the Updates tab works either way. <button class="link" id="consentPrivacy">Privacy</button></p>
+         <section class="lang consent-fr" lang="fr">${fr`
+           <h3>Vérifier les mises à jour une fois par jour ?</h3>
+           <p>Si vous acceptez, Stamp’n’ship demande une fois par jour à blackcoresupply.com si une nouvelle version existe,
+             et vous prévient lorsqu’elle est disponible.</p>
+           <p style="margin-top:8px"><b>Ce qui est envoyé :</b> la version de l’application, l’heure et, comme pour toute
+             requête sur internet, l’adresse IP de votre ordinateur. Rien d’autre : jamais vos timbres, adresses ou envois.</p>
+           <p style="margin-top:8px"><b>Destinataire :</b> Blackcore Supply, via son hébergeur (Cloudflare).
+             <b>Fréquence :</b> une fois par jour.</p>
+           <p style="margin-top:8px">Vous pouvez désactiver cette vérification à tout moment dans Settings, aussi facilement
+             que vous l’avez activée. Le bouton « Check now » de l’onglet Updates fonctionne dans tous les cas.</p>`}</section>`,
+        '<div class="equal2"><button id="consentNo" data-esc>No<span class="fr" lang="fr">Non</span></button><button id="consentYes">Yes, check daily<span class="fr" lang="fr">Oui, vérifier chaque jour</span></button></div>'));
       const done = async (on) => { closeModal(); await api.updates.setConsent(on); resolve(true); };
       $('#consentYes').onclick = () => done(true);
       $('#consentNo').onclick = () => done(false);

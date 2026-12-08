@@ -25,6 +25,27 @@ contextBridge.exposeInMainWorld('api', {
     check:      () => call('updates:check'),
   },
   onUpdates:  (cb) => ipcRenderer.on('updates', (_e, status) => cb(status)),
+  // v0.4.1 bulk envelopes (docs/IPC.md): parse a CSV or a spreadsheet paste, check, then make them.
+  // v0.4.1 printing (docs/IPC.md): only PDFs in the output folder, always at actual size.
+  print: {
+    printers: () => call('print:printers'),
+    files:    (paths, opts) => call('print:files', paths, opts),
+    media:    (printer) => call('print:media', printer),
+  },
+  autotestPrintGeometry: (file) => call('autotest:printGeometry', file),
+  // Envelope design (docs/IPC.md): the user's logo and fonts. Main shows the file pickers.
+  design: {
+    info:       () => call('design:info'),
+    addLogo:    (which) => call('design:addLogo', which),
+    removeLogo: () => call('design:removeLogo'),
+    addFont:    (which) => call('design:addFont', which),
+    removeFont: (id) => call('design:removeFont', id),
+  },
+  bulk: {
+    parse:   (textOrBytes) => call('bulk:parse', textOrBytes),
+    preview: (rows, opts) => call('bulk:preview', rows, opts),
+    create:  (rows, opts) => call('bulk:create', rows, opts),
+  },
   watchDirs:    () => call('watch:dirs'),
   watchRestart: () => call('watch:restart'),
   watchReveal:  () => call('watch:reveal'),
@@ -32,6 +53,8 @@ contextBridge.exposeInMainWorld('api', {
   pickEnvelopes:   () => call('dialog:pickEnvelopes'),
   pickStampFiles:  () => call('dialog:pickStampFiles'),
   pickDir:         () => call('dialog:pickDir'),
+  // Output / watched folder: main shows the picker and saves it (audit N35). Returns the settings, or null.
+  chooseFolder:    (kind) => call('settings:chooseFolder', kind),
   readMany:        (paths) => call('file:readMany', paths),
   // Electron >=32 requires webUtils to resolve a dropped File to a path.
   pathForFile:     (file) => { try { return webUtils.getPathForFile(file); } catch { return null; } },

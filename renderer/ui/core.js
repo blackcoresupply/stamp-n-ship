@@ -78,6 +78,8 @@ let current = null;
 export const registerView = (name, render) => { views[name] = render; };
 export const currentView = () => current;
 
+// Longest screen entrance: 200 ms delay + --slow (450 ms), with room to spare.
+const ENTRANCE_MS = 900;
 export function show(v) {
   const changed = v !== current;
   current = v;
@@ -86,7 +88,13 @@ export function show(v) {
   $$('.view').forEach(s => {
     const on = s.id === 'view-' + v;
     s.classList.toggle('hidden', !on);
-    if (on && changed && !reduceMotion()) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); }
+    if (on && changed && !reduceMotion()) {
+      s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter');
+      // v0.4.1: the entrance plays once. Left on, every table that redraws (the queue while printing, a list
+      // being created) replayed its rows' rise and went blank for a moment.
+      clearTimeout(s.enterTimer);
+      s.enterTimer = setTimeout(() => s.classList.remove('enter'), ENTRANCE_MS);
+    }
   });
   if (changed) $('#main').scrollTop = 0;
   const r = views[v];
@@ -184,5 +192,9 @@ export function showSuccess(title, sub = '', actions = []) {
   el.classList.add('show');
   const hide = () => { el.classList.remove('show'); setTimeout(() => el.classList.add('hidden'), 260); };
   el.querySelectorAll('[data-succ]').forEach(b => { b.onclick = () => { const a = actions[Number(b.dataset.succ)]; hide(); if (a) a.run(); }; });
-  successTimer = setTimeout(hide, 6000);
+  // v0.4.1 audit (WCAG 2.2.1): the panel waits while the pointer or keyboard focus is on it, then leaves 6 s later.
+  const later = () => { clearTimeout(successTimer); successTimer = setTimeout(hide, 6000); };
+  el.onmouseenter = el.onfocusin = () => clearTimeout(successTimer);
+  el.onmouseleave = el.onfocusout = (e) => { if (!el.contains(e.relatedTarget)) later(); };
+  later();
 }

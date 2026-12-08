@@ -4,10 +4,11 @@
 import { loadPdf, pageText, renderPage, renderRegion, MM } from '../lib/pdfx.js';
 import { analyseEnvelope, parseFilename } from '../lib/envelope.js';
 import { detectStamps, hasStamp, looksLikeStampSheet } from '../lib/stampsheet.js';
+import { afterCreate } from './print.js';
 import { mergePdfs, collides, outsidePage, layoutStamps, overlapEachOther } from '../lib/compose.js';
 import { bestCombination, postageProblems, postageValue } from '../lib/combine.js';
 import { $, $$, S, esc, money, toast, fatal, show, placement, padMm, countryCode, isCounterOnly, countryOptions,
-  defaultProduct, sheetBytes, modalOpen, currentView, plural, showSuccess } from './core.js';
+  defaultProduct, sheetBytes, modalOpen, currentView, plural } from './core.js';
 import { refreshBanner, updateQueueCount } from './chrome.js';
 import { fromStaleSheet } from './sheets.js';
 import { importStampFiles } from './inventory.js';
@@ -475,12 +476,10 @@ export async function generateReady() {
       const merged = await mergePdfs((await api.readMany(made)).map(f => f.bytes));
       const mp = await api.writeOutput(`batch-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.pdf`, merged, openAfter);
       if (!openAfter) await api.revealOutput(mp);
-      showSuccess(`${plural(made.length, 'envelope')} ready to print`, `Logged in Shipments. Merged print file ${openAfter ? 'opened' : 'shown in its folder'}.`,
-        [{ label: 'Show in folder', run: () => api.revealOutput(mp) }]);
+      afterCreate({ title: `${plural(made.length, 'envelope')} ready to print`, sub: `Logged in Shipments. Merged print file ${openAfter ? 'opened' : 'shown in its folder'}.`, file: mp, count: made.length });
     } else if (made.length) {
       if (openAfter) await api.openOutput(made[0]);
-      showSuccess(`${plural(made.length, 'envelope')} ready to print`, 'Logged in Shipments.',
-        [{ label: 'Show in folder', run: () => api.revealOutput(made[0]) }]);
+      afterCreate({ title: `${plural(made.length, 'envelope')} ready to print`, sub: 'Logged in Shipments.', file: made.length === 1 ? made[0] : null, count: made.length });
     }
     if (failed.length) toast(`${failed.length} failed: ${failed[0]}`, true);
     if (kept.length) toast(`Printed and logged. ${plural(kept.length, 'file')} could not be moved to the output folder yet and will move at the next launch: ${kept.join('; ')}. Do not print these again.`, true);

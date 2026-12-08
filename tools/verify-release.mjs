@@ -43,6 +43,7 @@ const FORBIDDEN = [
   [/\/envelope-\d+[^/]*\.pdf$/i, 'Cardmarket envelope'],
   [/\/CLAUDE\.md$/, 'project notes'],
   [/\/used-codes\.log$|\.stampnship-used-codes\.log$/, 'used-codes record'],
+  [/\/printed-codes\.log$/, 'printed-codes record'],
 ];
 
 // Files only the v0.3.0 interface has (the developer branch's old UI lacks them).

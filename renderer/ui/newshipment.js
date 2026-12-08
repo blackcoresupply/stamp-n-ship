@@ -2,6 +2,7 @@
 import { $, $$, S, registerView, reduceMotion } from './core.js';
 import { renderQueue, reselect } from './shipment-a.js';
 import { renderEnvelopeForm } from './shipment-b.js';
+import { renderBulk } from './bulk.js';
 
 export function setMode(m) {
   S.mode = m;
@@ -20,7 +21,24 @@ export function setMode(m) {
     : m === 'b' ? 'Make an envelope from scratch: size, recipient, return address, postage.'
     : 'Stamp Cardmarket envelopes, or make an envelope here.';
   if (m === 'a') { renderQueue(); reselect(); }
-  if (m === 'b') renderEnvelopeForm();
+  if (m === 'b') setWhich(S.bWhich || 'one');
+}
+
+/** Mode B: one envelope from the form, or many from a list (v0.4.1). */
+export function setWhich(w) {
+  S.bWhich = w;
+  $('#bOne').classList.toggle('hidden', w !== 'one');
+  $('#bMany').classList.toggle('hidden', w !== 'many');
+  $$('#bWhich button').forEach((b, i) => {
+    const on = b.dataset.which === w;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    if (on) $('#bWhich').style.setProperty('--i', i);
+  });
+  $('#newLead').textContent = w === 'many'
+    ? 'Paste a list or import a CSV file. Fix what needs it, then make them all in one go.'
+    : 'Make an envelope from scratch: size, recipient, return address, postage.';
+  if (w === 'many') renderBulk(); else renderEnvelopeForm();
 }
 
 function renderNew() {
@@ -35,6 +53,13 @@ export function wireNewShipment() {
   registerView('new', renderNew);
   $$('#modes .mode').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
   $$('#modeSeg button').forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
+  $$('#bWhich button').forEach(b => { b.onclick = () => setWhich(b.dataset.which); });
+  $('#bWhich').addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    setWhich(S.bWhich === 'many' ? 'one' : 'many');
+    $(`#bWhich button[data-which="${S.bWhich}"]`).focus();
+  });
   $('#modeSeg').addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();

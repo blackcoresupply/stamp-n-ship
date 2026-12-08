@@ -1,0 +1,26 @@
+/* "Next step" hint: one quiet line under the moment it belongs to. INKDIAL UI tokens, self-contained
+   (every colour has a fallback), all selectors scoped under .bcs-next-step. Slow fade, none with reduced motion. */
+.bcs-next-step {
+  --bcs-next-step-panel: #121316; --bcs-next-step-line: #26272A; --bcs-next-step-ink: #F2F2F0;
+  --bcs-next-step-ink2: #B9BAB6; --bcs-next-step-control: #7C7E7A;
+  --bcs-next-step-slow: 520ms;
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px;
+  margin: 12px 0 0; padding: 10px 40px 10px 14px; position: relative;
+  background: var(--bcs-next-step-panel); border: 1px solid var(--bcs-next-step-line); border-radius: 10px;
+  font-family: Archivo, "Helvetica Neue", Arial, sans-serif; font-size: 14px; line-height: 20px;
+  color: var(--bcs-next-step-ink2);
+  animation: bcs-next-step-in var(--bcs-next-step-slow) cubic-bezier(.2, .8, .2, 1) both;
+}
+.bcs-next-step__text { flex: 1 1 auto; min-width: 12em; }
+.bcs-next-step__link { color: var(--bcs-next-step-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.bcs-next-step__link:hover { text-decoration-thickness: 2px; }
+.bcs-next-step__link:focus-visible, .bcs-next-step__close:focus-visible { outline: 2px solid var(--bcs-next-step-ink); outline-offset: 2px; }
+.bcs-next-step__close {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0;
+  background: none; border: 0; border-radius: 14px; color: var(--bcs-next-step-control);
+  font: inherit; font-size: 18px; line-height: 28px; cursor: pointer;
+}
+.bcs-next-step__close:hover { color: var(--bcs-next-step-ink); }
+@keyframes bcs-next-step-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .bcs-next-step { animation: none; } }
+@media print { .bcs-next-step { display: none; } }

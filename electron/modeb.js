@@ -27,8 +27,9 @@ const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 /**
  * deps.db:     electron/db.js (initialised)
  * deps.output: electron/output.js createOutput(...)
+ * deps.design: electron/design.js createDesign(...), the user's logo and fonts (optional)
  */
-function createModeB({ db, output }) {
+function createModeB({ db, output, design = null }) {
   /** The envelope presets and custom limits, for the size picker. */
   async function sizes() {
     const { make } = await libs();
@@ -99,6 +100,7 @@ function createModeB({ db, output }) {
       recipient: p.recipient, sender: p.sender,
       recipientCountryName: p.scope === 'international' ? COUNTRY_NAMES[p.countryCode] : null,
       senderCountryName: p.scope === 'international' ? COUNTRY_NAMES[p.sender.country_code] || p.sender.country_code : null,
+      ...(design ? design.forEnvelope(p.settings) : {}),
     }, rects, padMm);
     const problems = [...built.problems];
     const bad = rects.some(r => compose.collides(r, built.textRects, padMm) || compose.outsidePage(r, pw, ph))
@@ -124,7 +126,7 @@ function createModeB({ db, output }) {
       problems: [...p.problems], product: describe(p.target), available,
       upgrade: upgrade && { id: upgrade.product_id, label: upgrade.label, price_cents: upgrade.price_cents,
         extra_cents: upgrade.price_cents - (p.target ? p.target.price_cents : 0) },
-      changedText: false,
+      changedText: false, changedLines: [],
     };
     const upgradeAccepted = !!(spec && spec.acceptUpgrade && upgrade);
     if (p.target && !available && !upgradeAccepted) {
@@ -140,6 +142,7 @@ function createModeB({ db, output }) {
     result.bytes = await make.drawStampPlaceholders(l.built.bytes, l.rects);
     result.pageWidth = l.built.pageWidth; result.pageHeight = l.built.pageHeight;
     result.changedText = l.built.changedText;
+    result.changedLines = l.built.changedLines || [];
     result.ready = result.problems.length === 0;
     return result;
   }

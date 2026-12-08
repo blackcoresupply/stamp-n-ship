@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; font-src 'self'; worker-src 'self' blob:;">
+<title>Stamp’n’ship print</title>
+<!-- Hidden page used only to print on Windows (electron/printwin.js): each PDF page drawn at
+     600 dpi, shown at its exact size in points, one page per sheet, no margins. -->
+<style>
+  html, body { margin: 0; padding: 0; background: #fff; }
+  img.pg { display: block; break-after: page; }
+  img.pg:last-child { break-after: auto; }
+</style>
+<style id="pagesize">@page { margin: 0; }</style>
+</head>
+<body>
+<script type="module" src="print.js"></script>
+</body>
+</html>

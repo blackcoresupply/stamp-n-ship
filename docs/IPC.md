@@ -361,3 +361,122 @@ For the screens:
   them: change consent only through `setConsent`.
 - Scripted runs (test:ui) read the synthetic feed `tools/fixtures/updates/updates-0.5.0.json`
   through `SS_AUTOTEST_UPDATES_FEED` and never reach the network.
+
+## Bulk envelopes: `api.bulk` (v0.4.1)
+
+Many mode B envelopes at once from a CSV file or rows pasted from a spreadsheet. Every envelope
+goes through the same one-call path as `api.envelope.create` (its own stamp, stage, commit,
+finalise). 200 rows and 2 MB per batch at most.
+
+| call | does |
+|---|---|
+| `api.bulk.parse(textOrBytes)` | Reads pasted text (tabs) or a file's bytes (CSV with comma or semicolon, UTF-8, UTF-16 with its byte-order mark, or Windows-1252, with or without a header). Returns `{ rows, columns, header, delimiter, encoding, problems }`. |
+| `api.bulk.preview(rows, opts)` | Checks every row as mode B would, reserves nothing. Returns `{ rows: [{ index, ready, problems, product, scope, upgraded, changedText, changedLines }], ready, blocked, stock: { [productId]: { label, needed, available } } }`. |
+| `api.bulk.create(rows, opts)` | Makes one envelope per ready row, then one merged print file. Returns `{ results: [{ index, ok, skipped?, shipmentId?, outputPath?, stamp?, trackingNumber?, error? }], made, failed, skipped, stopped, mergedPath, mergeError }`. One batch at a time. |
+
+- **Columns:** a header row is recognised in English, French or German (name/nom, address/adresse,
+  address 2/complément, postcode/code postal, city/ville, country/pays, order/commande). Without a
+  header the order is name, address, [address 2], postcode, city, country, [order]: 5 columns means
+  no second address line, 6 adds it, 7 adds an order id. `country` may be a name or a code.
+- **Rows:** `{ index, name, line1, line2, postcode, city, country, countryCode, orderId, problems }`.
+  `index` is the row's line in the file (for "row 12: ..."). Row problems: a missing field,
+  an unknown country, an order id twice in the batch. `problems` on the result are about the whole
+  input (no column for the city, more than 200 rows, unreadable layout). Show them, let the user fix
+  the file, or edit rows in the table and send the edited rows to `preview` / `create`: main checks
+  every row again and never trusts `problems` or `countryCode` from the window.
+- **`opts`:** `{ size: 'C6'|'DL'|'C5'|'custom', widthMm?, heightMm?, returnAddressId?,
+  domesticProductId?, internationalProductId?, acceptUpgrade?, confirmRepeatOrders?, marketplace?,
+  mergedName? }`. `confirmRepeatOrders` is the list of order ids the user confirmed, one by one, to
+  stamp again (audit N39); any other order already stamped is skipped. The old `confirmRepeat`
+  flag is ignored. `mergedName` must start with a letter or digit. One size and one return address per batch. Without product ids the Settings
+  defaults apply (domestic for France, international elsewhere).
+- **Letters the envelope cannot print (audit N37):** the envelope font covers Western European
+  letters only. A row whose text would come out with "?" (Cyrillic, Chinese, emoji...) is not
+  ready, with the problem "... cannot be printed as typed and would come out as ...", and create
+  skips it: no stamp is spent on it. `changedLines: [{ from, to }]` shows each line as typed and as
+  it would print; let the user retype it in Latin letters. Letters that simply lose an accent or
+  become their Latin form (Ł to L) do not block; show them as "will print as ..." so the user knows.
+- **Preview:** rows beyond the stock say "Not enough ... stamps"; an order already stamped says so
+  (create skips it unless its order id is in `confirmRepeatOrders`); counter-only countries and addresses that do not
+  fit are listed as in mode B. Show `stock` as "51 Lettre Verte Suivie 20g needed, 72 in stock".
+- **Create:** rows with problems are skipped (`skipped: true`, with the reason). A failure that is
+  not the row's own (disk, missing sheet, out of stock) stops the batch: rows already made stay
+  made, that row's stamp is back in stock, later rows say "Not made: the batch stopped before this
+  row.", and `stopped` holds the reason. Always show `made` and every row's outcome, and offer the
+  merged file (`mergedPath`, through `api.openOutput` / printing below). It can take a while for big
+  batches (about 20 ms an envelope on a recent Mac): show progress as "Making envelopes...".
+
+## Printing: `api.print` (v0.4.1)
+
+Prints PDFs the app made, straight to a printer, always at actual size (never fit to page: the
+stamp must not be scaled).
+
+| call | does |
+|---|---|
+| `api.print.printers()` | `[{ name, displayName, isDefault }]` |
+| `api.print.media(printer)` | The printer's own tray and paper type lists: `{ trays: [{ value, label }], types, defaultTray, defaultType, suggestedType, saved: { tray, type } \| null }`. Empty lists when the printer has none. `suggestedType` is its "Envelope" choice, if any; `saved` is what was used last on that printer. |
+| `api.print.files(paths, { printer?, tray?, type?, reprint? })` | Prints these files, one copy, from that tray on that paper type (`''` = the printer's setting; anything not in the printer's lists is refused). Returns `{ method: 'cups'\|'chromium', printer, copies: 1, files, sent, reprint, job? }`, or, when a stamp on them was printed before and `reprint` is not `true`, `{ ..., sent: false, alreadyPrinted: [{ file, printedAt, printer }] }` and nothing is printed. |
+
+- **Only files this app made (audit N35):** envelopes from `envelope.create`, `envelope.stampA` and
+  `bulk.create`, and merged print files (`bulk.create`'s `mergedPath`, `output:write`). Main keeps a
+  record of each by path and hash; a file it did not write, or one changed since, is refused
+  wherever it is ("Only envelopes and print files this app made can be printed"). Envelopes made
+  before v0.4.1 can be printed through their shipment. Every file must also carry only stamps
+  recorded as used.
+- **One print per stamp (audit N36):** main logs every print with the SD numbers on it. Printing
+  any of those stamps again (the same envelope, or the merged file holding it) returns
+  `alreadyPrinted`. Show "Already printed on ... Print again only if the first print failed (paper
+  jam, misfeed)", and only on that confirmation call again with `reprint: true` (it is logged as a
+  reprint). One copy only: `copies` other than 1 is refused.
+- **One request at a time (audit N41):** main runs print calls one after another, so two clicks at
+  the same moment cannot both print: the second gets `alreadyPrinted`. Each print is logged before
+  it is sent; if the printer refuses it the call rejects with the reason and that print does not
+  count, so printing again does not ask for a reprint.
+- **After a backup restore (audit N42):** printed SD numbers are also kept in
+  `data/printed-codes.log`, outside the database, so a print made after the restored backup still
+  asks for a reprint.
+
+- **Tray, paper type and size:** macOS and Linux read the printer's PPD (`/etc/cups/ppd`, else
+  `lpoptions -l`): the tray is `InputSlot` or the option labelled "Paper Source", the paper type
+  `MediaType` or "Media Type" (set under every name the driver gives it), and `PageSize` is the PPD
+  size matching the PDF page either way round. Windows sets `PageInputBin` / `PageMediaType` in the
+  printer's PrintTicket for the job and puts the original back; it is saved to
+  `data/print-ticket-backup.*` first and put back at the next launch if the app stopped mid-print.
+  The choice is remembered per printer (setting `printer_media`).
+- **How:** macOS and Linux print the PDF through CUPS (`lp -o print-scaling=none -o fit-to-page=false`).
+  Windows draws each page with the app's pdf.js at 600 dpi in a hidden window and prints it through
+  Chromium with the page size set to the PDF's exact size, no margins, scale 100.
+- **Say to the user:** load envelopes of the size the app made (the PDF page is the envelope), and
+  if the print dialog of the printer driver offers "fit to page", the app does not use it. Tell them
+  to print one test envelope first and check the stamp is 63.1 x 33.5 mm.
+- **NOT VERIFIED on a real printer** yet: paper size, tray, rotation and driver behaviour depend on
+  the printer. The tests check the file rules, the CUPS command and that the Windows path keeps the
+  page size (through print-to-PDF: DL 623.6 x 311.8 pt came out 624.0 x 312.0 pt, drawn at 600 dpi).
+- Scripted runs (test:ui) see one fake printer, "Scripted test printer", and never send a job
+  (the print is still logged, so the reprint rule is tested).
+
+## Output and watched folders: `api.chooseFolder(kind)` (v0.4.1, audit N35)
+
+`api.chooseFolder('output' | 'watch')` shows main's folder picker and saves the folder chosen.
+Returns the settings (as `api.settings()`), or `null` if the user cancelled. `api.setSettings`
+ignores `output_dir` and `watch_dir`: the window cannot point them anywhere by itself.
+
+
+## Envelope design: `api.design`
+
+The user's logo and fonts, on the envelopes the app makes (`envelope.*`, `bulk.*`). Main keeps copies
+in `data/design/` and shows the file pickers; the page never names a path.
+
+| call | does |
+|---|---|
+| `api.design.info()` | `{ logo: { type, dataUrl } \| null, fonts: [{ id, name }], standardFonts, logoSizes }` |
+| `api.design.addLogo()` | Picker; a PNG or JPEG (checked by its bytes, at most 5 MB) replaces the logo. `null` when cancelled. |
+| `api.design.removeLogo()` | Deletes the logo. Returns `info()`. |
+| `api.design.addFont()` | Picker; a .ttf or .otf (at most 15 MB, 20 fonts). Returns `{ id, info }`, or `null`. |
+| `api.design.removeFont(id)` | Deletes it; an address block that used it goes back to Helvetica. |
+
+Settings: `logo_enabled` (`'1'`/`'0'`), `logo_size` (`small` 10 mm, `medium` 15 mm, `large` 20 mm high,
+at most 60 mm wide), `font_sender` and `font_recipient` (`Helvetica`, `Times-Roman`, `Courier` or
+`file:<id>`). The logo sits top-left with the return address under it; like the addresses it is kept
+clear of the stamp, and an envelope it cannot fit on is not made. A font file that cannot be used
+blocks the envelope with a sentence saying so.

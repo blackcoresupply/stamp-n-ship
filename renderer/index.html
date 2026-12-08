@@ -6,6 +6,7 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; worker-src 'self' blob:;">
 <title>Stamp’n’ship</title>
 <link rel="stylesheet" href="vendor/bcs-tools/bcs-tools.css">
+<link rel="stylesheet" href="vendor/bcs-tools/bcs-next-step.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body class="intro">
@@ -93,7 +94,7 @@
       <button data-view="shipments"><svg><use href="#i-ship"/></svg>Shipments</button>
       <button data-view="addresses"><svg><use href="#i-addr"/></svg>Return addresses</button>
       <button data-view="reports"><svg><use href="#i-rep"/></svg>Reports</button>
-      <button data-view="updates"><svg><use href="#i-upd"/></svg>Updates<span class="count upd hidden" id="updBadge" aria-label="Update available">New</span></button>
+      <button data-view="updates"><svg><use href="#i-upd"/></svg>Updates<span class="count upd hidden" id="updBadge">New<span class="sr">: a newer version is out</span></span></button>
       <button data-view="settings"><svg><use href="#i-set"/></svg>Settings</button>
     </nav>
     <div class="spacer"></div>
@@ -208,7 +209,12 @@
 
       <!-- mode B -->
       <div class="pane hidden" id="paneB">
-        <div class="split b">
+        <div class="seg bwhich" id="bWhich" role="tablist" aria-label="How many envelopes">
+          <span class="fill" aria-hidden="true"></span>
+          <button role="tab" data-which="one" aria-selected="true">One envelope</button>
+          <button role="tab" data-which="many" aria-selected="false" tabindex="-1">Many from a list</button>
+        </div>
+        <div class="split b" id="bOne">
           <form class="card form" id="envForm" autocomplete="off">
             <h2>Envelope</h2>
             <div class="sizes" id="envSizes" role="radiogroup" aria-label="Envelope size"></div>
@@ -240,6 +246,45 @@
             <div class="pv-head"><h2>Preview</h2><span class="spacer"></span><span class="mono muted" id="envDims"></span></div>
             <div class="envstage" id="envStage"></div>
             <p class="muted small">Drawn to scale. The stamp sits where the printed envelope puts it.</p>
+          </div>
+        </div>
+        <!-- mode B, many envelopes from a list -->
+        <div class="hidden" id="bMany">
+          <div class="card form bulk">
+            <div class="bk-paste">
+              <h2>Envelopes from a list</h2>
+              <p class="muted small">One envelope per line: name, street, postcode, city, country. Paste from a spreadsheet, or import a CSV file. A header line is fine.</p>
+              <label class="field"><span class="sr">The list, one envelope per line</span>
+                <textarea id="bulkText" rows="5" spellcheck="false" placeholder="Camille Exemple; 17 Rue Fictive des Essais; 69003; Lyon; France"></textarea></label>
+              <div class="toolbar bk-tools">
+                <button type="button" id="bulkImport">Import CSV…</button>
+                <span class="spacer"></span>
+                <button type="button" class="primary" id="bulkRead" title="Cmd/Ctrl+Enter">Read the list</button>
+              </div>
+            </div>
+            <div class="bk-readbar">
+              <h2>Envelopes from a list</h2><span class="muted" id="bulkReadNote"></span><span class="spacer"></span>
+              <button type="button" class="small" id="bulkChange">Change the list</button>
+              <button type="button" class="small" id="bulkImport2">Import CSV…</button>
+            </div>
+            <input type="file" id="bulkFile" class="hidden" accept=".csv,.txt,.tsv,text/csv,text/plain" tabindex="-1" aria-hidden="true">
+            <div class="row2 bk-shared">
+              <label class="field"><span>Envelope size</span><select id="bulkSize"></select></label>
+              <label class="field"><span>Return address</span><select id="bulkFrom"></select></label>
+            </div>
+            <div class="row2 bk-shared">
+              <label class="field"><span>Postage in France</span><select id="bulkDom"></select></label>
+              <label class="field"><span>Postage abroad</span><select id="bulkIntl"></select></label>
+            </div>
+            <p class="muted small">One size, one return address and one postage for France and one for abroad per list. Open a row to see its envelope.</p>
+            <div id="bulkSummary"></div>
+            <div id="bulkTableWrap" class="bk-wrap"></div>
+            <div id="bulkMsg" role="status" aria-live="polite"></div>
+            <div class="form-foot">
+              <button type="button" class="quiet" id="bulkClear">Clear</button>
+              <span class="spacer"></span>
+              <button type="button" class="primary progbtn" id="bulkCreate" disabled><span class="prog"></span><span class="txt">Create envelopes</span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -351,6 +396,7 @@
         <div class="card"><h2>Output and folders</h2><div id="settingsBasic"></div></div>
         <div class="card"><h2>Stamp placement</h2><div id="settingsPlacement"></div></div>
       </div>
+      <div class="card"><h2>Envelope design</h2><div id="settingsDesign"></div></div>
       <div class="cols">
         <div class="card"><h2>Backups</h2><div id="settingsBackup"></div></div>
         <div class="card"><h2>About</h2><div id="settingsAbout"></div></div>

@@ -47,9 +47,7 @@ yet, but the code is structured so they can be added (see *Contributing*).
 
 ## Status
 
-Version 0.3. Version 0.2 was used in production by its author on macOS (Apple Silicon). The test
-suite, including a scripted run of the real interface, passes on macOS; the Windows build has
-been built and checked but not yet tried by hand on a Windows machine. Reports welcome.
+Version 0.4.1, for macOS (Apple silicon and Intel) and Windows. Reports and ideas welcome.
 
 ### Upgrading from Ship & Stamp
 
@@ -406,16 +404,15 @@ Errors are also shown in the app as a red message at the bottom.
 Stack: Electron 45, better-sqlite3 (WAL), pdf-lib for writing PDFs, pdf.js for reading
 and preview.
 
-## Known limitations
+## Good to know
 
 - Weight is not printed on Cardmarket envelopes, so the app cannot know it. It defaults to
   the 20 g tier; change the postage type per shipment in the preview for heavier orders.
 - Two full-size stamps anchored top-right reach into the return address. The validator
   catches it and blocks the shipment rather than printing over it.
-- Combining stamps by value is built but off by default and unverified against the postal service's rules.
+- Combining stamps by value is built but off by default.
 - No marketplace API integration. Tracking numbers are copied out manually.
-- No developer code signing or notarisation. The macOS build is ad-hoc signed only, so the first
-  launch on a Mac that downloaded it needs right-click, Open.
+- The first launch on a Mac that downloaded the app needs right-click, Open.
 
 ## Contributing
 

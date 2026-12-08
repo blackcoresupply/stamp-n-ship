@@ -10,6 +10,12 @@ const folders = require('./folders');
 const { createUpdates, fetchFeed } = require('./updates');
 const { createOutput } = require('./output');
 const { createModeB } = require('./modeb');
+const { createDesign } = require('./design');
+const bulk = require('./bulk');
+const printing = require('./print');
+const { createChromiumPrinter } = require('./printwin');
+const printMedia = require('./printmedia');
+const { execFile } = require('child_process');
 const { createModeA } = require('./modea');
 const { siteTarget, TERMS_VERSION } = require('./site');
 const licenses = require('./licenses');
@@ -354,6 +360,16 @@ handle('dialog:pickStampFiles', async () => {
   return fileAccess.readMany(r.filePaths);
 });
 
+// Move the output or watched folder: main shows the picker and saves the answer (audit N35).
+handle('settings:chooseFolder', async (kind) => {
+  if (kind !== 'output' && kind !== 'watch') throw new Error('Unknown folder.');
+  const r = await dialog.showOpenDialog(win, { title: kind === 'output' ? 'Choose the output folder' : 'Choose the watched folder',
+    properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  db.setSettings(kind === 'output' ? { output_dir: r.filePaths[0] } : { watch_dir: r.filePaths[0] });
+  if (kind === 'watch') startWatching();
+  return settingsWithAddresses(db.getSettings());
+});
 handle('dialog:pickDir', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
   return r.canceled ? null : r.filePaths[0];
@@ -443,6 +459,13 @@ handle('licenses:open', async (id) => {
 });
 
 /* ---- output ---- */
+/** Remember a PDF main just wrote, by path and hash: only these can be printed (audit N35). */
+function recordOutput(file, kind) {
+  try {
+    const real = fs.realpathSync(file);
+    db.recordOutputFile({ path: real, sha256: crypto.createHash('sha256').update(fs.readFileSync(real)).digest('hex'), kind });
+  } catch (e) { console.error('[output] could not record', path.basename(String(file)), e.message); }
+}
 const output = createOutput(() => db.getSettings().output_dir, () => db.getPaths().staging);
 
 // Plain write, for the merged batch file (copies of envelopes whose stamps are already
@@ -460,6 +483,7 @@ handle('output:write', async (filename, bytes, open) => {
   if (/\.pdf$/i.test(filename)) await modeA().checkPrintFile(bytes);
   const out = output.write(filename, bytes);
   fileAccess.allow(out);
+  if (/\.pdf$/i.test(filename)) recordOutput(out, 'print-file');
   if (open) shell.openPath(out);
   return out;
 });
@@ -496,7 +520,9 @@ handle('watch:done', (filePath, kind) => (watchDirs ? watcher.moveToDone(watchDi
 const settingsWithAddresses = (s) => ({ ...s, return_addresses: db.listAddresses() });
 handle('db:settings', () => settingsWithAddresses(db.getSettings()));
 // Update consent and the cached feed change only through updates:* (the window cannot set them here).
-const UPDATE_KEYS = ['update_consent', 'update_state'];
+// The output and watched folders change only through settings:chooseFolder, main's own folder
+// picker (audit N35): the window cannot point them anywhere by itself.
+const UPDATE_KEYS = ['update_consent', 'update_state', 'output_dir', 'watch_dir'];
 handle('db:setSettings', (o) => {
   const r = db.setSettings(Object.fromEntries(Object.entries(o || {}).filter(([k]) => !UPDATE_KEYS.includes(k))));
   if ('watch_dir' in o || 'watch_enabled' in o) startWatching();
@@ -509,8 +535,37 @@ handle('addresses:save', (addr) => db.saveAddress(addr));
 handle('addresses:remove', (id) => db.removeAddress(Number(id)));
 handle('addresses:setDefault', (id) => db.setDefaultAddress(Number(id)));
 
+/* ---- envelope design: the user's logo and fonts (electron/design.js) ---- */
+// Files live next to the database, in data/design. Main shows the picker, so the page never names a path.
+const design = createDesign(path.join(db.layout(app.getPath('userData')).data, 'design'));
+async function pickOne(title, name, extensions) {
+  const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name, extensions }] });
+  return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
+}
+handle('design:info', () => design.info());
+// A scripted run (throwaway data only) takes the repo's own test files instead of showing a picker.
+const scriptedFile = (which) => (process.env.SS_AUTOTEST && process.env.SS_USER_DATA && which === 'fixture');
+handle('design:addLogo', async (which) => {
+  const f = scriptedFile(which) ? path.join(__dirname, '..', 'build', 'icon.png') : await pickOne('Choose your logo', 'Images', ['png', 'jpg', 'jpeg']);
+  return f ? design.addLogo(f) : null;
+});
+handle('design:removeLogo', () => design.removeLogo());
+handle('design:addFont', async (which) => {
+  const f = scriptedFile(which) ? path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')
+    : await pickOne('Choose a font file', 'Fonts', ['ttf', 'otf']);
+  return f ? design.addFont(f) : null;
+});
+handle('design:removeFont', (id) => {
+  const info = design.removeFont(String(id));
+  // An address block that used the removed font goes back to Helvetica.
+  const s = db.getSettings(), back = {};
+  for (const k of ['font_sender', 'font_recipient']) if (s[k] === `file:${id}`) back[k] = 'Helvetica';
+  if (Object.keys(back).length) db.setSettings(back);
+  return info;
+});
+
 /* ---- create an envelope (mode B) ---- */
-const modeB = createModeB({ db, output });
+const modeB = createModeB({ db, output, design });
 handle('envelope:sizes', () => modeB.sizes());
 handle('envelope:preview', (spec) => modeB.preview(spec));
 let modeAInstance = null;
@@ -519,14 +574,189 @@ const modeA = () => (modeAInstance ||= createModeA({ db, output }));
 handle('envelope:stampA', async (spec) => {
   const token = Symbol('stampA');
   inFlight.add(token);
-  try { const r = await modeA().stampEnvelope(spec); fileAccess.allow(r.outputPath); return r; }
+  try { const r = await modeA().stampEnvelope(spec); fileAccess.allow(r.outputPath); recordOutput(r.outputPath, 'envelope'); return r; }
   finally { inFlight.delete(token); }
 });
 handle('envelope:create', async (spec) => {
   const token = Symbol('create');
   inFlight.add(token);
-  try { const r = await modeB.create(spec); fileAccess.allow(r.outputPath); return r; }
+  try { const r = await modeB.create(spec); fileAccess.allow(r.outputPath); recordOutput(r.outputPath, 'envelope'); return r; }
   finally { inFlight.delete(token); }
+});
+
+/* ---- bulk envelopes (v0.4.1, docs/IPC.md) ---- */
+// Many mode B envelopes from a CSV or a spreadsheet paste. Each row goes through modeB.create.
+let bulkInstance = null, bulkRunning = false;
+const bulkMaker = () => (bulkInstance ||= bulk.createBulk({
+  modeB, db, output, checkPrintFile: (bytes) => modeA().checkPrintFile(bytes), pdflib: require('pdf-lib') }));
+handle('bulk:parse', (input) => bulk.parse(input instanceof Uint8Array || typeof input === 'string' ? input : new Uint8Array(input || [])));
+handle('bulk:preview', (rows, opts) => bulkMaker().preview(rows, opts || {}));
+handle('bulk:create', async (rows, opts) => {
+  if (bulkRunning) throw new Error('A batch is already being made.');
+  bulkRunning = true;
+  const token = Symbol('bulk');
+  inFlight.add(token);
+  try {
+    const r = await bulkMaker().create(rows, opts || {});
+    for (const x of r.results) if (x.ok) { fileAccess.allow(x.outputPath); recordOutput(x.outputPath, 'envelope'); }
+    if (r.mergedPath) { fileAccess.allow(r.mergedPath); recordOutput(r.mergedPath, 'print-file'); }
+    return r;
+  } finally { inFlight.delete(token); bulkRunning = false; }
+});
+
+/* ---- printing (v0.4.1, electron/print.js) ---- */
+// Scripted runs see one fake printer and never send a job, so a test never prints on paper.
+const SCRIPTED_PRINTER = 'Scripted test printer';
+let chromiumPrinter = null;
+const chromium = () => (chromiumPrinter ||= createChromiumPrinter({
+  BrowserWindow, pageFile: path.join(__dirname, '..', 'renderer', 'print.html') }));
+async function listPrinters() {
+  if (process.env.SS_AUTOTEST) return [{ name: SCRIPTED_PRINTER, displayName: SCRIPTED_PRINTER, isDefault: true }];
+  if (!win || win.isDestroyed()) return [];
+  return printing.listPrinters(await win.webContents.getPrintersAsync());
+}
+const runLp = (args) => new Promise((resolve, reject) => {
+  execFile('lp', args, { timeout: 30000 }, (err, stdout, stderr) => {
+    if (err) reject(new Error(`The printer did not take the job: ${String(stderr || err.message).trim().slice(0, 200)}`));
+    else resolve(String(stdout));
+  });
+});
+handle('print:printers', () => listPrinters());
+
+// Tray, paper type and paper size (electron/printmedia.js). Read once per printer per session.
+const SCRIPTED_MEDIA = { trays: { keys: ['InputSlot'], def: 'Auto', choices: [{ value: 'Auto', label: 'Auto Select' }, { value: 'Rear', label: 'Rear Paper Feeder' }] },
+  types: { keys: ['MediaType'], def: 'Plain', choices: [{ value: 'Plain', label: 'Plain paper' }, { value: 'Envelope', label: 'Envelope' }] },
+  sizes: [{ value: 'EnvC6', label: 'Envelope C6', w: 323.2, h: 459.2 }] };
+const mediaCache = new Map();
+const runFile = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
+  execFile(cmd, args, { timeout: 30000, windowsHide: true, ...opts }, (err, stdout, stderr) => {
+    if (err) reject(new Error(String(stderr || err.message).trim().slice(0, 300))); else resolve(String(stdout));
+  });
+});
+async function readMedia(printer) {
+  if (process.env.SS_AUTOTEST) return SCRIPTED_MEDIA;
+  if (process.platform === 'win32') {
+    const json = await runFile('powershell.exe', printMedia.psArgs(printMedia.WIN_CAPS_SCRIPT), { env: { ...process.env, SNS_PRINTER: printer } });
+    return printMedia.mediaFromWindows(json);
+  }
+  const ppd = path.join('/etc/cups/ppd', `${path.basename(printer)}.ppd`);
+  try { return printMedia.mediaFromOptions(printMedia.parsePpd(fs.readFileSync(ppd, 'latin1'))); } catch { /* no readable PPD */ }
+  return printMedia.mediaFromOptions(printMedia.parseLpoptions(await runFile('lpoptions', ['-p', printer, '-l'])));
+}
+async function mediaFor(printer) {
+  if (!mediaCache.has(printer)) {
+    try { mediaCache.set(printer, await readMedia(printer)); }
+    catch (e) { console.error('print:media', e.message); return { trays: null, types: null, sizes: [] }; }
+  }
+  return mediaCache.get(printer);
+}
+const savedMedia = () => { try { return JSON.parse(db.getSettings().printer_media || '{}') || {}; } catch { return {}; } };
+handle('print:media', async (printer) => {
+  const p = String(printer || '');
+  if (!(await listPrinters()).some(x => x.name === p)) throw new Error(`Printer not found: ${p.slice(0, 80)}`);
+  return { ...printMedia.forWindow(await mediaFor(p)), saved: savedMedia()[p] || null };
+});
+
+/** The PDF page size shared by every file's first page, or null when they differ. */
+async function sharedPageSize(paths) {
+  const pdflib = require('pdf-lib');
+  let size = null;
+  for (const f of paths) {
+    const d = await pdflib.PDFDocument.load(fs.readFileSync(f), { updateMetadata: false });
+    const { width, height } = d.getPage(0).getSize();
+    if (size && (Math.abs(size.w - width) > 1 || Math.abs(size.h - height) > 1)) return null;
+    size = { w: width, h: height };
+  }
+  return size;
+}
+
+// Windows: the printer's PrintTicket is changed for the job and put back after. The original is saved
+// first, with the printer's name, so a crash mid-print is put right at the next launch.
+const ticketBackup = () => path.join(db.layout(app.getPath('userData')).data, 'print-ticket-backup');
+async function restoreTicket() {
+  const meta = `${ticketBackup()}.json`;
+  if (!fs.existsSync(meta)) return;
+  const { printer } = JSON.parse(fs.readFileSync(meta, 'utf8'));
+  await runFile('powershell.exe', printMedia.psArgs(printMedia.WIN_RESTORE_SCRIPT), { env: { ...process.env, SNS_PRINTER: printer, SNS_SAVE: `${ticketBackup()}.xml` } });
+  fs.rmSync(meta, { force: true }); fs.rmSync(`${ticketBackup()}.xml`, { force: true });
+}
+async function withTicket(printer, features, fn) {
+  if (!Object.keys(features).length) return fn();
+  await restoreTicket();
+  fs.writeFileSync(`${ticketBackup()}.json`, JSON.stringify({ printer }));
+  try {
+    await runFile('powershell.exe', printMedia.psArgs(printMedia.WIN_APPLY_SCRIPT),
+      { env: { ...process.env, SNS_PRINTER: printer, SNS_SAVE: `${ticketBackup()}.xml`, SNS_FEATURES: JSON.stringify(features) } });
+  } catch (e) {
+    await restoreTicket().catch(() => {});
+    throw new Error(`Could not set the tray or paper type: ${e.message}`);
+  }
+  try { return await fn(); } finally { await restoreTicket().catch(e => console.error('print: restoring the printer settings failed', e.message)); }
+}
+if (process.platform === 'win32') app.whenReady().then(() => restoreTicket()).catch(e => console.error('print: restoring the printer settings failed', e.message));
+const isAppOutput = (real, sha, given) => !!(db.isAppOutput(real, sha) || db.isAppOutput(given, sha));
+// One print at a time (audit N41): a second request waits, so two cannot both pass the
+// "printed before" check.
+let printChain = Promise.resolve();
+const oneAtATime = (fn) => { const run = printChain.then(fn, fn); printChain = run.catch(() => {}); return run; };
+handle('print:files', (paths, opts) => oneAtATime(() => printFiles(paths, opts)));
+async function printFiles(paths, opts) {
+  const o = opts || {};
+  // Only files this app made, one copy, only used stamps, and no stamp printed before without an
+  // explicit reprint (audits N35, N36): electron/print.js planPrint.
+  const { files, options, alreadyPrinted } = await printing.planPrint(paths, o, {
+    printers: await listPrinters(), isMade: isAppOutput,
+    codesIn: (bytes) => modeA().checkPrintFile(bytes), earlierPrints: db.earlierPrints });
+  const method = printing.methodFor(process.platform);
+  // Tray and paper type: only the printer's own choices; the paper size matching the envelope (CUPS).
+  const media = await mediaFor(options.printer);
+  const choice = { tray: o.tray || '', type: o.type || '' };
+  const winJob = method === 'chromium' ? printMedia.winFeatures(media, choice) : null;
+  const size = method === 'cups' ? await sharedPageSize(files.map(f => f.path)) : null;
+  const mediaArgs = method === 'cups'
+    ? printMedia.lpMediaArgs(media, { ...choice, pageSize: size ? printMedia.matchPageSize(media.sizes, size.w, size.h) : null })
+    : [];
+  const remember = () => db.setSettings({ printer_media: JSON.stringify({ ...savedMedia(), [options.printer]: choice }) });
+  const reprint = alreadyPrinted.length > 0;
+  const plan = { method, printer: options.printer, copies: options.copies, files: files.length, tray: choice.tray, type: choice.type };
+  if (reprint && o.reprint !== true) return { ...plan, sent: false, alreadyPrinted };
+  // Logged before it is sent (audit N41); marked sent, or failed with the reason.
+  const log = (f) => db.logPrint({ path: f.path, sha256: f.sha256, codes: f.codes, printer: options.printer, copies: options.copies, reprint });
+  const sendAll = async (ids, send) => {
+    try { const r = await send(); ids.forEach(id => db.markPrint(id, 'sent')); return r; }
+    catch (e) { ids.forEach(id => db.markPrint(id, 'failed', e.message)); throw e; }
+  };
+  // Scripted runs never send a job; the print is still logged so the reprint rule can be tested.
+  const lp = () => printing.lpArgs({ ...options, media: mediaArgs, files: files.map(f => f.path) });
+  if (process.env.SS_AUTOTEST) {
+    await sendAll(files.map(log), async () => null);
+    remember();
+    return { ...plan, sent: false, reprint, lpArgs: method === 'cups' ? lp() : null, winFeatures: winJob };
+  }
+  if (method === 'cups') {
+    const job = await sendAll(files.map(log), async () => printing.lpJobId(await runLp(lp())));
+    remember();
+    return { ...plan, sent: true, reprint, job };
+  }
+  await withTicket(options.printer, winJob, async () => {
+    for (const f of files) await sendAll([log(f)], () => chromium().printFile(f.path, { deviceName: options.printer, copies: options.copies }));
+  });
+  remember();
+  return { ...plan, sent: true, reprint };
+}
+// Scripted runs only: the Windows print path into a PDF, so test:ui can measure its page size.
+handle('autotest:printGeometry', async (file) => {
+  if (!process.env.SS_AUTOTEST || !process.env.SS_USER_DATA) throw new Error('Scripted runs only.');
+  const [{ path: real }] = printing.printableFiles([file], isAppOutput);
+  const pdflib = require('pdf-lib');
+  const src = await pdflib.PDFDocument.load(fs.readFileSync(real), { updateMetadata: false });
+  const jobs = await chromium().printToPdf(real);
+  const printed = [];
+  for (const j of jobs) {
+    const d = await pdflib.PDFDocument.load(j.bytes);
+    for (const p of d.getPages()) printed.push(p.getSize());
+  }
+  return { source: src.getPages().map(p => p.getSize()), printed, drawnPx: jobs.map(j => j.size.px) };
 });
 
 /* ---- Blackcore Supply link ---- */

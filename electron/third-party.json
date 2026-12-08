@@ -1,5 +1,10 @@
 [
   {
+    "name": "@pdf-lib/fontkit",
+    "version": "1.1.1",
+    "license": "MIT"
+  },
+  {
     "name": "@pdf-lib/standard-fonts",
     "version": "1.0.0",
     "license": "MIT"

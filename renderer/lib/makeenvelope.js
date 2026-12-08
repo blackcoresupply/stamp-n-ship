@@ -8,6 +8,22 @@ else ({ PDFDocument, StandardFonts, rgb } = await import('pdf-lib'));
 
 import { MM } from './compose.js';
 
+// Custom fonts need fontkit: the renderer loads it as a global script, Node imports it.
+let fontkitLoading = null;
+const loadFontkit = () => (fontkitLoading ||= (typeof globalThis.fontkit !== 'undefined'
+  ? Promise.resolve(globalThis.fontkit) : import('@pdf-lib/fontkit').then(m => m.default || m)));
+
+/** The built-in address fonts (PDF standard fonts, nothing to embed). Helvetica is the default. */
+export const STANDARD_FONTS = Object.freeze([
+  Object.freeze({ id: 'Helvetica', label: 'Helvetica' }),
+  Object.freeze({ id: 'Times-Roman', label: 'Times' }),
+  Object.freeze({ id: 'Courier', label: 'Courier' }),
+]);
+
+/** Logo heights in mm. The logo sits top-left, above the return address, never wider than LOGO_MAX_W_MM. */
+export const LOGO_HEIGHTS_MM = Object.freeze({ small: 10, medium: 15, large: 20 });
+const LOGO_MAX_W_MM = 60, LOGO_MIN_W_MM = 8, LOGO_GAP_MM = 2;
+
 /** Envelope presets (ISO 269 sizes Cardmarket and La Poste use), landscape, in mm. */
 export const ENVELOPE_SIZES = Object.freeze([
   Object.freeze({ id: 'C6', label: 'C6', widthMm: 162, heightMm: 114 }),
@@ -98,7 +114,44 @@ function printable(font, text) {
   return out;
 }
 function canEncode(font, ch) {
+  const custom = font.embedder && font.embedder.font;      // a fontkit font: ask whether it has the glyph
+  if (custom && typeof custom.hasGlyphForCodePoint === 'function') return custom.hasGlyphForCodePoint(ch.codePointAt(0));
   try { font.encodeText(ch); return true; } catch { return false; }
+}
+
+/**
+ * The font for one address block. choice: { standard: 'Helvetica'|'Times-Roman'|'Courier' } or
+ * { bytes, name } for a font file the user added. Returns { font } or { font: Helvetica, problem }.
+ */
+async function embedChoice(doc, choice) {
+  if (choice && choice.bytes) {
+    try {
+      doc.registerFontkit(await loadFontkit());
+      return { font: await doc.embedFont(choice.bytes, { subset: true }) };
+    } catch {
+      return { font: await doc.embedFont(StandardFonts.Helvetica),
+        problem: `The font ${choice.name || 'you added'} could not be used. Pick another one in Settings, Envelope design.` };
+    }
+  }
+  const id = STANDARD_FONTS.some(f => f.id === (choice && choice.standard)) ? choice.standard : StandardFonts.Helvetica;
+  return { font: await doc.embedFont(id) };
+}
+
+/**
+ * The logo, top-left at (x, top), at the chosen height and at most maxW wide.
+ * logo: { bytes, type: 'png'|'jpg', size: 'small'|'medium'|'large' }. Returns { rect } or { problem }.
+ */
+async function drawLogo(doc, page, logo, x, top, maxW) {
+  let img;
+  try { img = logo.type === 'png' ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes); }
+  catch { return { problem: 'The logo could not be read. Add it again in Settings, Envelope design.' }; }
+  const cap = Math.min(maxW, LOGO_MAX_W_MM * MM);
+  if (cap < LOGO_MIN_W_MM * MM) return { problem: 'The logo does not fit beside the stamp. Use a smaller logo or a larger envelope.' };
+  let h = (LOGO_HEIGHTS_MM[logo.size] || LOGO_HEIGHTS_MM.medium) * MM;
+  let w = h * img.width / img.height;
+  if (w > cap) { h *= cap / w; w = cap; }
+  page.drawImage(img, { x, y: top - h, width: w, height: h });
+  return { rect: { x, y: top - h, w, h } };
 }
 
 /** Largest size from `max` down to `min` at which every line fits `maxWidth`, or null. */
@@ -124,12 +177,15 @@ function drawBlock(page, font, lines, x, top, size) {
 
 /**
  * Build the envelope page.
- * spec:       { size, widthMm?, heightMm?, recipient, sender, recipientCountryName?, senderCountryName? }
+ * spec:       { size, widthMm?, heightMm?, recipient, sender, recipientCountryName?, senderCountryName?,
+ *               logo?, fonts? }
  *             recipient and sender: { name, line1, line2, postcode, city }
+ *             logo:  { bytes, type: 'png'|'jpg', size: 'small'|'medium'|'large' }, drawn above the return address
+ *             fonts: { sender, recipient }, each { standard } or { bytes, name } (see embedChoice); Helvetica if absent
  * stampRects: where the stamps will go (from layoutStamps), so the text is placed clear of
  *             them. Text is never moved on top of a stamp: if it cannot fit, a problem is
  *             returned and the caller must not print.
- * Returns { bytes, pageWidth, pageHeight, size, textRects, problems, changedText }.
+ * Returns { bytes, pageWidth, pageHeight, size, textRects, problems, changedText, changedLines }.
  */
 export async function buildEnvelope(spec, stampRects = [], padMm = 2) {
   const size = resolveSize(spec);
@@ -139,13 +195,19 @@ export async function buildEnvelope(spec, stampRects = [], padMm = 2) {
   doc.setCreator("Stamp'n'Ship");
   doc.setProducer("Stamp'n'Ship");
   const page = doc.addPage([pw, ph]);
-  const font = await doc.embedFont(StandardFonts.Helvetica);
   const problems = [];
+  const fonts = (spec && spec.fonts) || {};
+  const senderChoice = await embedChoice(doc, fonts.sender);
+  const fontKey = (c) => (c && c.bytes ? `file:${c.name || ''}` : (c && c.standard) || 'Helvetica');
+  const recipientChoice = fontKey(fonts.sender) === fontKey(fonts.recipient) ? senderChoice : await embedChoice(doc, fonts.recipient);
+  for (const c of new Set([senderChoice, recipientChoice])) if (c.problem) problems.push(c.problem);
+  const senderFont = senderChoice.font, recipientFont = recipientChoice.font;
   let changedText = false;
+  const changedLines = [];   // [{ from, to }]: lines the standard font cannot print as typed
 
-  const clean = (lines) => lines.map(l => {
+  const clean = (font, lines) => lines.map(l => {
     const p = printable(font, l);
-    if (p !== l) changedText = true;
+    if (p !== l) { changedText = true; changedLines.push({ from: l, to: p }); }
     return p;
   });
   const pad = padMm * MM;
@@ -153,38 +215,46 @@ export async function buildEnvelope(spec, stampRects = [], padMm = 2) {
   const stampLeft = Math.min(pw, ...stampRects.map(r => r.x));
   const stampBottom = Math.min(ph, ...stampRects.map(r => r.y));
 
-  // Return address: top-left, in the space left of the stamps.
-  const senderLines = clean(addressLines(spec.sender, spec.senderCountryName));
-  const sSize = fitSize(font, senderLines, stampLeft - pad - margin, SENDER_PT, SENDER_MIN_PT);
+  // The user's logo, if any: top-left, left of the stamps. The return address goes under it.
+  let logoRect = null;
+  if (spec.logo && spec.logo.bytes) {
+    const l = await drawLogo(doc, page, spec.logo, margin, ph - margin, stampLeft - pad - margin);
+    if (l.problem) problems.push(l.problem); else logoRect = l.rect;
+  }
+
+  // Return address: top-left (under the logo), in the space left of the stamps.
+  const senderLines = clean(senderFont, addressLines(spec.sender, spec.senderCountryName));
+  const sSize = fitSize(senderFont, senderLines, stampLeft - pad - margin, SENDER_PT, SENDER_MIN_PT);
   let senderRect = null;
   if (sSize == null) problems.push('The return address does not fit beside the stamp. Use shorter lines or a larger envelope.');
-  else senderRect = drawBlock(page, font, senderLines, margin, ph - margin, sSize);
+  else senderRect = drawBlock(page, senderFont, senderLines, margin, logoRect ? logoRect.y - LOGO_GAP_MM * MM : ph - margin, sSize);
+  const senderBottom = senderRect ? senderRect.y : (logoRect ? logoRect.y : ph);
 
   // Recipient: right part, below the stamps and the return address, above La Poste's sorting strip.
-  const recLines = clean(addressLines(spec.recipient, spec.recipientCountryName));
+  const recLines = clean(recipientFont, addressLines(spec.recipient, spec.recipientCountryName));
   const recX = pw * 0.42;
-  const rSize = fitSize(font, recLines, pw - recX - margin, RECIPIENT_PT, RECIPIENT_MIN_PT);
+  const rSize = fitSize(recipientFont, recLines, pw - recX - margin, RECIPIENT_PT, RECIPIENT_MIN_PT);
   let recipientRect = null;
   if (rSize == null) {
     problems.push('The recipient\'s address does not fit on this envelope. Use shorter lines or a larger envelope.');
   } else {
     const blockH = rSize * 0.9 + (recLines.length - 1) * rSize * LEADING + rSize * 0.3;
-    const roof = Math.min(stampBottom - pad, senderRect ? senderRect.y - pad : ph);   // highest the top may go
+    const roof = Math.min(stampBottom - pad, senderBottom - pad);                       // highest the top may go
     const floor = BOTTOM_CLEAR_MM * MM;                                               // lowest the bottom may go
     if (roof - floor < blockH) {
       problems.push('The recipient\'s address does not fit between the stamp and the bottom of this envelope. Pick a larger size.');
     } else {
       // In the free band, a little below centre, as on a hand-addressed letter.
       const top = floor + blockH + (roof - floor - blockH) * 0.4;
-      recipientRect = drawBlock(page, font, recLines, recX, top, rSize);
+      recipientRect = drawBlock(page, recipientFont, recLines, recX, top, rSize);
     }
   }
 
   const bytes = await doc.save({ useObjectStreams: false });
   return {
     bytes, pageWidth: pw, pageHeight: ph, size,
-    textRects: [senderRect, recipientRect].filter(Boolean),
-    problems, changedText,
+    textRects: [logoRect, senderRect, recipientRect].filter(Boolean),
+    problems, changedText, changedLines,
   };
 }
 

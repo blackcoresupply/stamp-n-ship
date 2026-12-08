@@ -179,6 +179,7 @@ function createModeA({ db, output }) {
   /**
    * A print file written through output:write (the merged batch) may carry only SD numbers of
    * stamps recorded as used, and no text that cannot be checked (audit N18). Throws otherwise.
+   * Returns the SD numbers it carries (printing logs them, audit N36).
    */
   async function checkPrintFile(pdfBytes) {
     const { pdftext } = await libs();
@@ -187,7 +188,7 @@ function createModeA({ db, output }) {
     if (found.unreadable || found.sd.some(c => db.getStampByCode(c)?.status !== 'used')) {
       throw new Error('This file carries a stamp that is not recorded as used, so it was not written.');
     }
-    return true;
+    return [...new Set(found.sd)];
   }
 
   return { stampEnvelope, holdsExactly, checkEnvelopeIn, checkPrintFile };
