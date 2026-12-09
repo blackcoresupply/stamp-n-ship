@@ -538,6 +538,8 @@ handle('addresses:setDefault', (id) => db.setDefaultAddress(Number(id)));
 /* ---- envelope design: the user's logo and fonts (electron/design.js) ---- */
 // Files live next to the database, in data/design. Main shows the picker, so the page never names a path.
 const design = createDesign(path.join(db.layout(app.getPath('userData')).data, 'design'));
+// 0.4.1 kept one logo; it becomes the first image of the library, with its size and on/off setting.
+try { design.migrateLogo(db.getSettings()); } catch (e) { console.error('[design] logo migration failed', e.message); }
 async function pickOne(title, name, extensions) {
   const r = await dialog.showOpenDialog(win, { title, properties: ['openFile'], filters: [{ name, extensions }] });
   return r.canceled || !r.filePaths.length ? null : r.filePaths[0];
@@ -545,11 +547,12 @@ async function pickOne(title, name, extensions) {
 handle('design:info', () => design.info());
 // A scripted run (throwaway data only) takes the repo's own test files instead of showing a picker.
 const scriptedFile = (which) => (process.env.SS_AUTOTEST && process.env.SS_USER_DATA && which === 'fixture');
-handle('design:addLogo', async (which) => {
-  const f = scriptedFile(which) ? path.join(__dirname, '..', 'build', 'icon.png') : await pickOne('Choose your logo', 'Images', ['png', 'jpg', 'jpeg']);
-  return f ? design.addLogo(f) : null;
+handle('design:addImage', async (which) => {
+  const f = scriptedFile(which) ? path.join(__dirname, '..', 'build', 'icon.png') : await pickOne('Choose an image (logo, QR code)', 'Images', ['png', 'jpg', 'jpeg']);
+  return f ? design.addImage(f) : null;
 });
-handle('design:removeLogo', () => design.removeLogo());
+handle('design:updateImage', (id, patch) => design.updateImage(String(id), patch && typeof patch === 'object' ? patch : {}));
+handle('design:removeImage', (id) => design.removeImage(String(id)));
 handle('design:addFont', async (which) => {
   const f = scriptedFile(which) ? path.join(__dirname, '..', 'node_modules', 'pdfjs-dist', 'standard_fonts', 'LiberationSans-Regular.ttf')
     : await pickOne('Choose a font file', 'Fonts', ['ttf', 'otf']);

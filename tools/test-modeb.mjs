@@ -312,6 +312,40 @@ for (const size of [...ENVELOPE_SIZES.map(s => s.id), 'custom']) {
   check('K2: with the OK it is stamped with another stamp', ok.stamp.id !== first.stamp.id);
 }
 
+/* ---------------- envelopes without a stamp, and the order line (0.4.2) ---------------- */
+{
+  const stockBefore = JSON.stringify(db.stampSummary());
+  const shipsBefore = db.searchShipments({}).length;
+  const spec = { size: 'C6', recipient: { ...EU_RECIPIENT, countryCode: 'GB' }, noStamp: true, orderId: '1042' };
+  const pv = await modeB.preview(spec);
+  check('no stamp: outside the EU is fine, there is no postage to check', pv.ready && pv.noStamp && !pv.product, pv.problems.join(' | '));
+  check('no stamp: the preview has no STAMP box', !Buffer.from(pv.bytes).toString('latin1').includes('STAMP'));
+  const made = await modeB.create(spec);
+  check('no stamp: the envelope is written to the output folder', made.noStamp && fs.existsSync(made.outputPath)
+    && /^1042-Jan_Proefmann-no-stamp\.pdf$/.test(path.basename(made.outputPath)), made.outputPath);
+  check('no stamp: no stamp was reserved or used', JSON.stringify(db.stampSummary()) === stockBefore && made.stamp === null);
+  check('no stamp: nothing is logged in Shipments', db.searchShipments({}).length === shipsBefore && made.shipmentId === null);
+  const again = await modeB.create(spec);
+  check('no stamp: the same order can be made again', fs.existsSync(again.outputPath) && again.outputPath !== made.outputPath);
+  check('no stamp: no file is left in staging', fs.readdirSync(db.getPaths().staging).filter(f => !f.startsWith('.')).length === 0,
+    fs.readdirSync(db.getPaths().staging).join(','));
+
+  const withOrder = await modeB.preview({ size: 'C6', recipient: RECIPIENT, noStamp: true, orderId: 'A-77' });
+  const withoutOrder = await modeB.preview({ size: 'C6', recipient: RECIPIENT, noStamp: true, orderId: 'A-77', printOrder: false });
+  check('the order line is printed by default, and not when switched off',
+    withOrder.bytes.length > withoutOrder.bytes.length && withOrder.ready && withoutOrder.ready);
+  db.setSettings({ print_order_number: '0' });
+  const offBySetting = await modeB.preview({ size: 'C6', recipient: RECIPIENT, noStamp: true, orderId: 'A-77' });
+  check('the setting switches the order line off', offBySetting.bytes.length === withoutOrder.bytes.length);
+  db.setSettings({ print_order_number: '1' });
+
+  // A stamped envelope with an order number still uses exactly one stamp and prints the order line.
+  const usedBefore = db.stampSummary().reduce((n, r) => n + (r.used || 0), 0);
+  const stamped = await modeB.create({ size: 'DL', recipient: RECIPIENT, orderId: 'ORD-0042' });
+  check('a stamped envelope with an order line uses one stamp', db.stampSummary().reduce((n, r) => n + (r.used || 0), 0) === usedBefore + 1
+    && !!stamped.stamp);
+}
+
 db.close();
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(fails ? `\n${fails} CHECK(S) FAILED` : '\nALL CHECKS PASSED');

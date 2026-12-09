@@ -235,6 +235,11 @@
             <div class="field"><span>Return address <button type="button" class="link" id="envManage">Manage</button></span><select id="envFrom" aria-label="Return address"></select></div>
             <div id="envFromFix"></div>
             <label class="field"><span>Postage</span><select id="envProduct"></select></label>
+            <label class="check"><input type="checkbox" id="envNoStamp"><span>Without a stamp (add postage yourself)</span></label>
+            <h2>Order and images</h2>
+            <label class="field"><span>Order number (optional)</span><input id="envOrder" placeholder="e.g. 1042"></label>
+            <label class="check"><input type="checkbox" id="envPrintOrder" checked><span>Print the order number on the envelope</span></label>
+            <div class="field" id="envImagesField"><span>Images on this envelope <button type="button" class="link" id="envImagesManage">Manage</button></span><div id="envImages" class="envimages"></div></div>
             <div id="envMsg"></div>
             <div class="form-foot">
               <button type="button" class="quiet" id="envReset">Clear</button>
@@ -276,6 +281,7 @@
               <label class="field"><span>Postage in France</span><select id="bulkDom"></select></label>
               <label class="field"><span>Postage abroad</span><select id="bulkIntl"></select></label>
             </div>
+            <label class="check bk-shared"><input type="checkbox" id="bulkNoStamp"><span>Without stamps (add postage yourself)</span></label>
             <p class="muted small">One size, one return address and one postage for France and one for abroad per list. Open a row to see its envelope.</p>
             <div id="bulkSummary"></div>
             <div id="bulkTableWrap" class="bk-wrap"></div>

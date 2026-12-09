@@ -36,8 +36,9 @@ contextBridge.exposeInMainWorld('api', {
   // Envelope design (docs/IPC.md): the user's logo and fonts. Main shows the file pickers.
   design: {
     info:       () => call('design:info'),
-    addLogo:    (which) => call('design:addLogo', which),
-    removeLogo: () => call('design:removeLogo'),
+    addImage:    (which) => call('design:addImage', which),
+    updateImage: (id, patch) => call('design:updateImage', id, patch),
+    removeImage: (id) => call('design:removeImage', id),
     addFont:    (which) => call('design:addFont', which),
     removeFont: (id) => call('design:removeFont', id),
   },

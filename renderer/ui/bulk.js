@@ -37,6 +37,7 @@ function opts() {
     domesticProductId: $('#bulkDom').value || undefined,
     internationalProductId: $('#bulkIntl').value || undefined,
     acceptUpgrade: K.acceptUpgrade,
+    ...($('#bulkNoStamp').checked ? { noStamp: true } : {}),
     // Audit N39: each order already stamped is confirmed on its own row; any other is skipped by main.
     confirmRepeatOrders: [...K.repeatOrders],
     marketplace: 'list',
@@ -47,6 +48,7 @@ function opts() {
 function specFor(r) {
   const o = opts();
   return { size: o.size, returnAddressId: o.returnAddressId, acceptUpgrade: o.acceptUpgrade,
+    ...(o.noStamp ? { noStamp: true } : {}), orderId: r.data.orderId || undefined,
     productId: (r.data.countryCode === 'FR' ? o.domesticProductId : o.internationalProductId) || undefined,
     recipient: { name: r.data.name, line1: r.data.line1, line2: r.data.line2, postcode: r.data.postcode, city: r.data.city, countryCode: r.data.countryCode } };
 }
@@ -227,8 +229,10 @@ async function readList(input) {
 function confirmCreate(ready) {
   const cents = ready.reduce((n, r) => n + ((r.product || {}).price_cents || 0), 0);
   return new Promise(resolve => {
-    openModal(card(`Create ${plural(ready.length, 'envelope')}?`, `Uses ${plural(ready.length, 'stamp')}, ${money(cents)} of postage`,
-      '<p>Each envelope gets its own stamp from your inventory and is logged in Shipments. Rows still to fix are left out.</p>',
+    const bare = $('#bulkNoStamp').checked;
+    openModal(card(`Create ${plural(ready.length, 'envelope')}?`, bare ? 'Without stamps' : `Uses ${plural(ready.length, 'stamp')}, ${money(cents)} of postage`,
+      bare ? '<p>Each envelope is saved in your output folder with no stamp. Add postage before posting. Rows still to fix are left out.</p>'
+        : '<p>Each envelope gets its own stamp from your inventory and is logged in Shipments. Rows still to fix are left out.</p>',
       '<span class="spacer"></span><button id="bkNo" data-esc>Cancel</button><button class="primary" id="bkYes">Create</button>'));
     $('#bkNo').onclick = () => { closeModal(); resolve(false); };
     $('#bkYes').onclick = () => { closeModal(); resolve(true); };
@@ -291,7 +295,7 @@ async function finish(res) {
   if (res.mergeError) parts.push(`The single print file could not be made (${esc(res.mergeError)}); each envelope is in the output folder.`);
   $('#bulkMsg').innerHTML = `<div class="msg ${res.made ? 'ok' : 'bad'}">${parts.join(' ')}${file ? printButtonHtml('bulkPrint') : ''}</div>`;
   if ($('#bulkPrint')) $('#bulkPrint').onclick = () => openPrint({ file, count: res.made });
-  if (res.made) afterCreate({ title: `${plural(res.made, 'envelope')} ready to print`, sub: 'Logged in Shipments.', file, count: res.made });
+  if (res.made) afterCreate({ title: `${plural(res.made, 'envelope')} ready to print`, sub: $('#bulkNoStamp').checked ? 'Saved in your output folder.' : 'Logged in Shipments.', file, count: res.made });
 }
 
 /* ---------- wiring ---------- */
@@ -378,6 +382,11 @@ export function wireBulk() {
   $('#bulkTableWrap').addEventListener('change', onEdit);
   $('#bulkSize').onchange = (e) => { K.size = e.target.value; check(); };
   ['#bulkFrom', '#bulkDom', '#bulkIntl'].forEach(id => { $(id).onchange = () => check(); });
+  $('#bulkNoStamp').onchange = () => {
+    const off = $('#bulkNoStamp').checked;
+    $('#bulkDom').disabled = off; $('#bulkIntl').disabled = off;
+    check();
+  };
   $('#bulkCreate').onclick = () => createAll().catch(e => toast(e.message, true));
   $('#bulkClear').onclick = () => {
     if (K.busy) return;

@@ -825,6 +825,12 @@ input:focus-visible, select:focus-visible { animation: ring-in var(--mid) var(--
 
 /* Envelope design (Settings) and the print window's tray and paper type */
 .designlogo { max-height: 40px; max-width: 160px; object-fit: contain; background: #F7F7F4; border-radius: 4px; padding: 4px; }
+.envimages { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.envimages .check img { height: 22px; max-width: 60px; object-fit: contain; background: #F7F7F4; border-radius: 3px; }
+.designimages { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; width: 100%; }
+.designimages li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.designimages li input[type=text] { width: 140px; }
+.setrow .val:has(.designimages) { flex-wrap: wrap; }
 .designfonts { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; width: 100%; }
 .designfonts li { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .prmedia { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }

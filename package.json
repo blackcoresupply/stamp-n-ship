@@ -1,6 +1,6 @@
 {
   "name": "stamp-n-ship",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Stamp'n'Ship: desktop app that stamps marketplace envelopes (Cardmarket) with online postage from your own local stamp inventory, and logs every shipment.",
   "keywords": [
     "cardmarket",

@@ -11,7 +11,8 @@ import { refreshBanner } from './chrome.js';
 import { loadAddresses, addressLines } from './addresses.js';
 import { afterCreate, openPrint, printButtonHtml } from './print.js';
 
-const B = { size: 'C6', sizes: [], custom: null, productChosen: false, busy: false, acceptUpgrade: false, pv: null, tried: false };
+const B = { size: 'C6', sizes: [], custom: null, productChosen: false, busy: false, acceptUpgrade: false, pv: null, tried: false,
+  lib: [], images: null, known: [], orderPrefSet: false };
 const val = (id) => $('#' + id).value.trim();
 const num = (id) => Number(val(id).replace(',', '.'));
 const scopeOf = (code) => (code === 'FR' ? 'domestic' : 'international');
@@ -50,7 +51,36 @@ export async function renderEnvelopeForm() {
     : '<option value="">No return address yet</option>';
   renderFromFix();
   await fillProducts();
+  if (!B.orderPrefSet) { $('#envPrintOrder').checked = S.settings.print_order_number !== '0'; B.orderPrefSet = true; }
+  await fillImages();
+  syncNoStamp();
   update();
+}
+
+/** The saved images (Settings, Envelope design) as one tick box each; those set to "every envelope" start ticked. */
+async function fillImages() {
+  try { B.lib = window.api && api.design ? (await api.design.info()).images : []; } catch { B.lib = []; }
+  // First time: the images set to go on every envelope. Later: keep the user's picks, and tick
+  // any image added since (Settings) that is set to go on every envelope.
+  const fresh = B.lib.filter(im => !B.known.includes(im.id));
+  if (B.images === null) B.images = [];
+  B.images = [...B.images.filter(id => B.lib.some(im => im.id === id)), ...fresh.filter(im => im.auto).map(im => im.id)];
+  B.known = B.lib.map(im => im.id);
+  $('#envImages').innerHTML = B.lib.length
+    ? B.lib.map(im => `<label class="check"><input type="checkbox" data-envimg="${esc(im.id)}" ${B.images.includes(im.id) ? 'checked' : ''}>
+        <img src="${im.dataUrl}" alt=""><span>${esc(im.name)}</span></label>`).join('')
+    : '<span class="muted small">None yet. Add logos or QR codes in Settings, Envelope design.</span>';
+  $$('#envImages [data-envimg]').forEach(cb => { cb.onchange = () => {
+    const id = cb.dataset.envimg;
+    B.images = cb.checked ? [...B.images.filter(x => x !== id), id] : B.images.filter(x => x !== id);
+    update();
+  }; });
+}
+
+const noStamp = () => $('#envNoStamp').checked;
+function syncNoStamp() {
+  $('#envProduct').disabled = noStamp();
+  $('#envCreate').textContent = noStamp() ? 'Create envelope' : 'Create & print';
 }
 
 /**
@@ -103,8 +133,12 @@ function buildSpec() {
     recipient: { name: val('rcName'), line1: val('rcLine1'), line2: val('rcLine2'),
       postcode: val('rcPostcode'), city: val('rcCity'), countryCode: $('#rcCountry').value },
     returnAddressId: Number($('#envFrom').value) || undefined,
-    productId: $('#envProduct').value || undefined,
+    productId: noStamp() ? undefined : ($('#envProduct').value || undefined),
     acceptUpgrade: B.acceptUpgrade,
+    ...(noStamp() ? { noStamp: true } : {}),
+    orderId: val('envOrder') || undefined,
+    printOrder: $('#envPrintOrder').checked,
+    images: B.lib.filter(im => B.images && B.images.includes(im.id)).map(im => im.id),
     ...(B.confirmRepeat ? { confirmRepeat: true } : {}),
   };
 }
@@ -113,7 +147,7 @@ function buildSpec() {
 function localProblems() {
   const out = [];
   const code = $('#rcCountry').value;
-  if (isCounterOnly(code)) out.push(`${code} is outside the EU. Take this one to the counter.`);
+  if (isCounterOnly(code) && !noStamp()) out.push(`${code} is outside the EU. Take this one to the counter.`);
   if (!S.addresses.length) out.push('Add a return address first (Return addresses screen).');
   const from = S.addresses.find(a => String(a.id) === $('#envFrom').value);
   if (from && (!from.line1 || !from.city)) out.push('Add the return address’s street and city first.');
@@ -159,7 +193,7 @@ function drawSketch() {
     <rect class="paper" x="0" y="0" width="${w}" height="${h}" rx="1"/>
     ${textLines(from ? addressLines(from) : ['Return address'], 8, 10, fs * 0.72, from ? '' : 'ghost')}
     ${textLines(rec.length ? rec : ['Recipient name', 'Street and number', 'Postcode CITY'], w * 0.42, h * 0.56, fs, rec.length ? '' : 'ghost')}
-    ${stampSvg(st, prod ? prod.label : 'Stamp')}
+    ${noStamp() ? '' : stampSvg(st, prod ? prod.label : 'Stamp')}
     <path class="dim" d="M0 ${h + 7}H${w}M0 ${h + 4.5}v5M${w} ${h + 4.5}v5"/>
     <text class="dimt" x="${w / 2}" y="${h + 12.5}" text-anchor="middle" font-size="4">${w} mm</text>
     <path class="dim" d="M${w + 7} 0V${h}M${w + 4.5} 0h5M${w + 4.5} ${h}h5"/>
@@ -218,13 +252,14 @@ async function create(e) {
   try {
     const res = await xapi.envelope.create(buildSpec());
     const out = res && (res.outputPath || res.output);
-    ['rcName', 'rcLine1', 'rcLine2', 'rcPostcode', 'rcCity'].forEach(id => { $('#' + id).value = ''; });
+    ['rcName', 'rcLine1', 'rcLine2', 'rcPostcode', 'rcCity', 'envOrder'].forEach(id => { $('#' + id).value = ''; });
     B.acceptUpgrade = false; B.tried = false;
     await fillProducts(); refreshBanner(); drawSketch(); realPreview();
-    B.result = `<div class="msg ok"><b>Envelope created.</b> Stamp ${esc(res.stamp ? res.stamp.code || res.stamp.label : '')}${res.trackingNumber ? `, tracking <span class="mono">${esc(res.trackingNumber)}</span>` : ''}.
+    B.result = `<div class="msg ok"><b>Envelope created.</b> ${res.noStamp ? 'No stamp: add postage before posting it.'
+      : `Stamp ${esc(res.stamp ? res.stamp.code || res.stamp.label : '')}${res.trackingNumber ? `, tracking <span class="mono">${esc(res.trackingNumber)}</span>` : ''}.`}
       ${out ? `<span class="mono">${esc(String(out).split(/[\\/]/).pop())}</span>` : ''}${out && !res.kept ? printButtonHtml('envPrint') : ''}</div>`;
     B.printFile = out && !res.kept ? out : null;
-    afterCreate({ title: 'Envelope ready to print', sub: 'Logged in Shipments.', file: B.printFile });
+    afterCreate({ title: 'Envelope ready to print', sub: res.noStamp ? 'Saved in your output folder.' : 'Logged in Shipments.', file: B.printFile });
     if (out) { if (S.settings.open_pdf_after_generate === '1') await api.openOutput(out); else await api.revealOutput(out); }
     B.confirmRepeat = false;
   } catch (err) {
@@ -232,7 +267,7 @@ async function create(e) {
     B.result = `<div class="msg ${repeat ? '' : 'bad'}">${esc(err.message)}${repeat
       ? ' <button type="button" class="small" id="envRepeat">Stamp it again</button>' : ''}</div>`;
   } finally {
-    B.busy = false; btn.textContent = 'Create & print';
+    B.busy = false; syncNoStamp();
     showState();
     if ($('#envPrint')) $('#envPrint').onclick = () => openPrint({ file: B.printFile });
     const again = $('#envRepeat');
@@ -256,10 +291,13 @@ export function wireShipmentB() {
   $('#envProduct').addEventListener('change', () => { B.productChosen = true; B.acceptUpgrade = false; update(); });
   $('#envFrom').addEventListener('change', () => { renderFromFix(); update(); });
   $('#envManage').onclick = () => show('addresses');
+  $('#envImagesManage').onclick = () => show('settings');
+  $('#envNoStamp').addEventListener('change', () => { B.acceptUpgrade = false; syncNoStamp(); });
   $('#envReset').onclick = () => {
     $('#envForm').reset(); $('#rcCountry').value = 'FR';
-    B.productChosen = false; B.acceptUpgrade = false; B.tried = false;
-    fillProducts().then(update);
+    $('#envPrintOrder').checked = S.settings.print_order_number !== '0';
+    B.productChosen = false; B.acceptUpgrade = false; B.tried = false; B.images = null; B.known = [];
+    fillProducts().then(fillImages).then(() => { syncNoStamp(); update(); });
   };
 }
 

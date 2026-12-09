@@ -464,19 +464,31 @@ ignores `output_dir` and `watch_dir`: the window cannot point them anywhere by i
 
 ## Envelope design: `api.design`
 
-The user's logo and fonts, on the envelopes the app makes (`envelope.*`, `bulk.*`). Main keeps copies
-in `data/design/` and shows the file pickers; the page never names a path.
+The user's saved images (logos, QR codes) and fonts, on the envelopes the app makes (`envelope.*`,
+`bulk.*`). Main keeps copies in `data/design/` (images in `data/design/images/` with an `index.json`)
+and shows the file pickers; the page never names a path.
 
 | call | does |
 |---|---|
-| `api.design.info()` | `{ logo: { type, dataUrl } \| null, fonts: [{ id, name }], standardFonts, logoSizes }` |
-| `api.design.addLogo()` | Picker; a PNG or JPEG (checked by its bytes, at most 5 MB) replaces the logo. `null` when cancelled. |
-| `api.design.removeLogo()` | Deletes the logo. Returns `info()`. |
+| `api.design.info()` | `{ images: [{ id, name, type, size, place, auto, dataUrl }], fonts: [{ id, name }], standardFonts, imageSizes, imagePlaces }` |
+| `api.design.addImage()` | Picker; a PNG or JPEG (checked by its bytes, at most 5 MB, 30 images) joins the library, on every envelope. The same image twice is stored once. Returns `{ id, info }`, or `null`. |
+| `api.design.updateImage(id, patch)` | `patch`: `name`, `size` (`small` 10, `medium` 15, `large` 20, `xlarge` 30 mm high), `place` (`top-left`, `lower-left`), `auto` (on every envelope). Returns `info()`. |
+| `api.design.removeImage(id)` | Deletes it. Returns `info()`. |
 | `api.design.addFont()` | Picker; a .ttf or .otf (at most 15 MB, 20 fonts). Returns `{ id, info }`, or `null`. |
 | `api.design.removeFont(id)` | Deletes it; an address block that used it goes back to Helvetica. |
 
-Settings: `logo_enabled` (`'1'`/`'0'`), `logo_size` (`small` 10 mm, `medium` 15 mm, `large` 20 mm high,
-at most 60 mm wide), `font_sender` and `font_recipient` (`Helvetica`, `Times-Roman`, `Courier` or
-`file:<id>`). The logo sits top-left with the return address under it; like the addresses it is kept
-clear of the stamp, and an envelope it cannot fit on is not made. A font file that cannot be used
-blocks the envelope with a sentence saying so.
+An envelope spec may name its images (`images: [id]`, in order); without it, every image with `auto` is
+used. `top-left` images sit in a row above the return address, left of the stamp; `lower-left` ones in
+a row under the return address, left of the recipient, on La Poste's sorting strip. A row that does not
+fit is shrunk as a whole; below 6 mm high the envelope is not made. Each image is at most 60 mm wide.
+The single logo of 0.4.1 (`data/design/logo.png`, `logo_size`, `logo_enabled`) moves into the library
+at launch, once.
+
+Settings: `print_order_number` (`'1'` default): an envelope with an `orderId` prints `Order <id>` under
+the return address; `printOrder: false` in a spec turns it off for that envelope. `font_sender` and
+`font_recipient` (`Helvetica`, `Times-Roman`, `Courier` or `file:<id>`). A font file that cannot be
+used blocks the envelope with a sentence saying so.
+
+Without a stamp: `noStamp: true` in an `envelope.preview`/`envelope.create` spec (or in `bulk.*`
+options) makes the envelope with the stamp corner kept clear, reserves and records nothing, and writes
+`<order>-<name>-no-stamp.pdf` to the output folder. No postage or EU check applies.

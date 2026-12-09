@@ -13,7 +13,8 @@ import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = path.join(ROOT, 'dist');
+// SNS_DIST=<folder> builds elsewhere (an external disk when the internal one is full).
+const DIST = process.env.SNS_DIST ? path.resolve(process.env.SNS_DIST) : path.join(ROOT, 'dist');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const builder = path.join(ROOT, 'node_modules', '.bin', process.platform === 'win32' ? 'electron-builder.cmd' : 'electron-builder');
 
@@ -24,6 +25,7 @@ function configFor(prebuild) {
   const cfg = JSON.parse(JSON.stringify(pkg.build));
   cfg.files = [...pkg.build.files, '!node_modules/better-sqlite3/prebuilds/*.node', `node_modules/better-sqlite3/prebuilds/${prebuild}`];
   for (const k of ['mac', 'win', 'linux']) if (cfg[k]) delete cfg[k].files;
+  cfg.directories = { ...(cfg.directories || {}), output: DIST };
   const file = path.join(ROOT, 'dist-config-' + prebuild.replace(/\W/g, '_') + '.json');
   fs.writeFileSync(file, JSON.stringify(cfg));
   return file;

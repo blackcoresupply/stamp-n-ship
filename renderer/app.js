@@ -487,20 +487,21 @@ api.onAutotest(async (spec, opts = {}) => {
 async function autotestDesign(step, shot) {
   const host = $('#settingsDesign');
   await renderDesign(); await sleep(200);
-  step('design: Settings shows Envelope design, no logo, Helvetica for both addresses', !!host && /Add logo/.test(host.textContent)
+  step('design: Settings shows Envelope design, no image, Helvetica for both addresses', !!host && /Add image/.test(host.textContent)
     && $('[data-design="font_sender"]').value === 'Helvetica' && $('[data-design="font_recipient"]').value === 'Helvetica');
   const recipient = { name: 'Zofia Łukasiewicz', line1: 'ul. Przykładowa 7', postcode: '00-001', city: 'Łódź', countryCode: 'PL' };
   const before = await api.envelope.preview({ size: 'C6', recipient });
   step('design: without a font that has Ł, the preview says letters print simplified', before.changedText === true);
-  const logo = await api.design.addLogo('fixture');
+  const logo = await api.design.addImage('fixture');
   const font = await api.design.addFont('fixture');
-  step('design: the logo and the font are added', !!(logo && logo.logo) && font && font.info.fonts.length === 1);
+  step('design: the image and the font are added', !!(logo && logo.info.images.length === 1) && font && font.info.fonts.length === 1);
   await renderDesign(); await sleep(200);
   const pick = $('[data-design="font_recipient"]');
   pick.value = `file:${font.id}`; pick.dispatchEvent(new Event('change')); await sleep(300);
   S.settings = await api.settings();
   step('design: the recipient font is saved', S.settings.font_recipient === `file:${font.id}`);
-  step('design: Settings shows the logo, its size and the font', !!host.querySelector('img.designlogo') && !!$('[data-design="logo_size"]')
+  step('design: Settings shows the image, its size, its place and the font', !!host.querySelector('img.designlogo')
+    && !!host.querySelector('[data-imgkey="size"]') && !!host.querySelector('[data-imgkey="place"]')
     && [...pick.options].some(o => o.textContent === 'LiberationSans-Regular'));
   {
     const c = contrastScan(host), n = nameScan(host), f = focusScan(host);
@@ -520,13 +521,24 @@ async function autotestDesign(step, shot) {
     .forEach(([id, v]) => { $('#' + id).value = v; });
   $('#rcCountry').value = 'PL'; $('#rcCountry').dispatchEvent(new Event('change')); await sleep(1500);
   step('design: mode B draws the envelope with the logo', !!$('#envStage canvas') && $('#envStage').offsetParent !== null);
+  step('design: the envelope form lists the saved image, ticked', !!$(`#envImages [data-envimg="${logo.id}"]:checked`));
+  // Without a stamp: no postage is picked, the order number is printed, nothing is logged.
+  const shipsBefore = (await api.shipments({})).length;
+  $('#envOrder').value = 'UI-1042'; $('#envNoStamp').checked = true; $('#envNoStamp').dispatchEvent(new Event('change', { bubbles: true }));
+  $('#envForm').dispatchEvent(new Event('input', { bubbles: true })); await sleep(1500);
+  step('no stamp: the postage picker is off and the button says Create envelope', $('#envProduct').disabled && /Create envelope/.test($('#envCreate').textContent)
+    && !$('#envCreate').disabled);
+  const bare = await api.envelope.create({ size: 'C6', recipient, noStamp: true, orderId: 'UI-1042' });
+  step('no stamp: the envelope is made and not logged in Shipments', !!bare.noStamp && !bare.stamp
+    && (await api.shipments({})).length === shipsBefore, bare.outputPath);
+  $('#envNoStamp').checked = false; $('#envNoStamp').dispatchEvent(new Event('change', { bubbles: true }));
   $('#envStage').scrollIntoView({ block: 'center' }); await sleep(300);
   await shot('12-design-envelope-1280');
   $('#envReset').click(); setWhich('many'); show('settings'); await sleep(500);     // back where the print steps left it
   // Back to plain: the font removed puts the recipient back on Helvetica.
   await api.design.removeFont(font.id);
-  const plain = await api.design.removeLogo();
-  step('design: removing the font and logo puts the envelope back as it was', !plain.logo && !plain.fonts.length
+  const plain = await api.design.removeImage(logo.id);
+  step('design: removing the font and image puts the envelope back as it was', !plain.images.length && !plain.fonts.length
     && (await api.settings()).font_recipient === 'Helvetica');
 }
 

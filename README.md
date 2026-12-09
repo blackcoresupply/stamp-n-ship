@@ -47,7 +47,7 @@ yet, but the code is structured so they can be added (see *Contributing*).
 
 ## Status
 
-Version 0.4.1, for macOS (Apple silicon and Intel) and Windows. Reports and ideas welcome.
+Version 0.4.2, for macOS (Apple silicon and Intel) and Windows. Reports and ideas welcome.
 
 ### Upgrading from Ship & Stamp
 

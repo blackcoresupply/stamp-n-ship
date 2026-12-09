@@ -167,10 +167,14 @@ function createBulk({ modeB, db, output, checkPrintFile, pdflib }) {
     returnAddressId: opts.returnAddressId, acceptUpgrade: !!opts.acceptUpgrade,
     productId: (r.countryCode === 'FR' ? opts.domesticProductId : opts.internationalProductId) || undefined,
     orderId: r.orderId || null, marketplace: opts.marketplace || null,
+    ...(opts.noStamp === true ? { noStamp: true } : {}),
+    ...(opts.printOrder != null ? { printOrder: opts.printOrder === true } : {}),
+    ...(Array.isArray(opts.images) ? { images: opts.images.map(String) } : {}),
     recipient: { name: r.name, line1: r.line1, line2: r.line2, postcode: r.postcode, city: r.city, countryCode: r.countryCode },
   });
-  const repeatProblem = (r) => {
-    const earlier = r.orderId ? db.shippedOrder(r.orderId) : null;
+  // A repeat only matters when a stamp goes on: an envelope without one can be made again freely.
+  const repeatProblem = (r, opts = {}) => {
+    const earlier = r.orderId && opts.noStamp !== true ? db.shippedOrder(r.orderId) : null;
     return earlier ? `Order ${r.orderId} was already stamped on ${earlier.created_at.slice(0, 10)}.` : null;
   };
   // A single envelope's stock line is not used here: stock is counted for the whole batch.
@@ -191,7 +195,7 @@ function createBulk({ modeB, db, output, checkPrintFile, pdflib }) {
   /**
    * Check every row as mode B would, without reserving anything, and count stock across the
    * batch. opts: { size, widthMm?, heightMm?, returnAddressId?, domesticProductId?,
-   * internationalProductId?, acceptUpgrade? }. Returns { rows: [{ index, ready, problems, product,
+   * internationalProductId?, acceptUpgrade?, noStamp?, printOrder?, images? }. Returns { rows: [{ index, ready, problems, product,
    * scope, upgraded }], ready, blocked, stock: { [productId]: { label, needed, available } } }.
    */
   async function preview(rows, opts = {}) {
@@ -202,7 +206,7 @@ function createBulk({ modeB, db, output, checkPrintFile, pdflib }) {
     const out = [];
     for (const r of checked) {
       const problems = [...r.problems];
-      const rep = repeatProblem(r);
+      const rep = repeatProblem(r, opts);
       if (rep) problems.push(rep);
       let product = null, upgraded = false, changedLines = [];
       if (!r.problems.length) {
@@ -250,7 +254,7 @@ function createBulk({ modeB, db, output, checkPrintFile, pdflib }) {
     for (const r of checked) {
       if (stopped) { results.push({ index: r.index, ok: false, error: 'Not made: the batch stopped before this row.' }); continue; }
       const problems = [...r.problems];
-      const rep = repeatProblem(r);
+      const rep = repeatProblem(r, opts);
       const repeatOk = !!rep && confirmed.has(r.orderId.toLowerCase());
       if (rep && !repeatOk) problems.push(rep);
       if (problems.length) { results.push({ index: r.index, ok: false, skipped: true, error: problems.join(' ') }); continue; }

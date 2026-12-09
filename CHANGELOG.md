@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.2 (2026-12-09)
+
+- Envelopes without a stamp: make an envelope, or a whole list, with no stamp and add postage
+  yourself. The stamp corner stays clear; no stamp is used and nothing goes in Shipments.
+- Saved images: keep logos, QR codes and other marks in Settings, Envelope design, each with a
+  name, a size (up to 30 mm) and a place: above the return address or lower left. Pick which
+  ones go on each envelope; the ones marked "Every envelope" are ticked for you.
+- Order number: type an order number on an envelope and it is printed under the return address.
+  Switch it off per envelope or in Settings.
+
 ## 0.4.1 (2026-12-08)
 
 - Envelope design: add your logo (PNG or JPEG) to the envelopes the app creates, top left

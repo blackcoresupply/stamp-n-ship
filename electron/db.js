@@ -39,6 +39,7 @@ const DEFAULT_SETTINGS = {
   // Envelope design (electron/design.js): the logo shows once a file is added; fonts default to Helvetica.
   logo_enabled: '1',
   logo_size: 'medium',
+  print_order_number: '1',
   font_sender: 'Helvetica',
   font_recipient: 'Helvetica',
   // Tray and paper type last used on each printer, as JSON { "<printer>": { tray, type } } (electron/printmedia.js).

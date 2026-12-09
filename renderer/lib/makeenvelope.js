@@ -20,9 +20,18 @@ export const STANDARD_FONTS = Object.freeze([
   Object.freeze({ id: 'Courier', label: 'Courier' }),
 ]);
 
-/** Logo heights in mm. The logo sits top-left, above the return address, never wider than LOGO_MAX_W_MM. */
-export const LOGO_HEIGHTS_MM = Object.freeze({ small: 10, medium: 15, large: 20 });
-const LOGO_MAX_W_MM = 60, LOGO_MIN_W_MM = 8, LOGO_GAP_MM = 2;
+/** Image heights in mm (logos, QR codes). Each image is at most LOGO_MAX_W_MM wide. */
+export const LOGO_HEIGHTS_MM = Object.freeze({ small: 10, medium: 15, large: 20, xlarge: 30 });
+/** Where an image goes: above the return address, or in the free space at the lower left. */
+export const IMAGE_PLACES = Object.freeze(['top-left', 'lower-left']);
+const LOGO_MAX_W_MM = 60, LOGO_MIN_W_MM = 8, LOGO_GAP_MM = 2, IMAGE_MIN_H_MM = 6;
+
+/** The line printed under the return address for an order: 'Order 1234' ('Order #12' kept as typed). */
+export function orderLine(orderId) {
+  const id = String(orderId ?? '').replace(/\s+/g, ' ').trim();
+  if (!id) return '';
+  return /^order\b/i.test(id) ? id : `Order ${id}`;
+}
 
 /** Envelope presets (ISO 269 sizes Cardmarket and La Poste use), landscape, in mm. */
 export const ENVELOPE_SIZES = Object.freeze([
@@ -137,21 +146,38 @@ async function embedChoice(doc, choice) {
   return { font: await doc.embedFont(id) };
 }
 
+/** Embed each image. Returns { items: [{ img, h, place }], problems }. Unreadable images are reported, not drawn. */
+async function embedImages(doc, images) {
+  const items = [], problems = [];
+  for (const im of images) {
+    try {
+      const img = im.type === 'png' ? await doc.embedPng(im.bytes) : await doc.embedJpg(im.bytes);
+      items.push({ img, h: (LOGO_HEIGHTS_MM[im.size] || LOGO_HEIGHTS_MM.medium) * MM, place: im.place });
+    } catch {
+      problems.push(`The image ${im.name ? `"${im.name}" ` : ''}could not be read. Add it again in Settings, Envelope design.`);
+    }
+  }
+  return { items, problems };
+}
+
 /**
- * The logo, top-left at (x, top), at the chosen height and at most maxW wide.
- * logo: { bytes, type: 'png'|'jpg', size: 'small'|'medium'|'large' }. Returns { rect } or { problem }.
+ * Lay images side by side from x. Each keeps its height (scaled down together to fit maxW and
+ * maxH) and is at most LOGO_MAX_W_MM wide. Returns [{ img, x, w, h }] or null when they cannot fit.
  */
-async function drawLogo(doc, page, logo, x, top, maxW) {
-  let img;
-  try { img = logo.type === 'png' ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes); }
-  catch { return { problem: 'The logo could not be read. Add it again in Settings, Envelope design.' }; }
-  const cap = Math.min(maxW, LOGO_MAX_W_MM * MM);
-  if (cap < LOGO_MIN_W_MM * MM) return { problem: 'The logo does not fit beside the stamp. Use a smaller logo or a larger envelope.' };
-  let h = (LOGO_HEIGHTS_MM[logo.size] || LOGO_HEIGHTS_MM.medium) * MM;
-  let w = h * img.width / img.height;
-  if (w > cap) { h *= cap / w; w = cap; }
-  page.drawImage(img, { x, y: top - h, width: w, height: h });
-  return { rect: { x, y: top - h, w, h } };
+function rowLayout(items, x, maxW, maxH = Infinity) {
+  const gap = LOGO_GAP_MM * MM;
+  const sized = items.map(it => {
+    let h = it.h, w = h * it.img.width / it.img.height;
+    if (w > LOGO_MAX_W_MM * MM) { h *= LOGO_MAX_W_MM * MM / w; w = LOGO_MAX_W_MM * MM; }
+    return { img: it.img, w, h };
+  });
+  const total = sized.reduce((a, b) => a + b.w, 0) + gap * (sized.length - 1);
+  const tallest = Math.max(...sized.map(b => b.h));
+  const k = Math.min(1, (maxW - gap * (sized.length - 1)) / (total - gap * (sized.length - 1)), maxH / tallest);
+  if (!(k > 0) || sized.some(b => b.w * k < LOGO_MIN_W_MM * MM && b.w >= LOGO_MIN_W_MM * MM)
+      || sized.some(b => b.h * k < IMAGE_MIN_H_MM * MM)) return null;
+  let cx = x;
+  return sized.map(b => { const r = { img: b.img, x: cx, w: b.w * k, h: b.h * k }; cx += r.w + gap; return r; });
 }
 
 /** Largest size from `max` down to `min` at which every line fits `maxWidth`, or null. */
@@ -178,9 +204,12 @@ function drawBlock(page, font, lines, x, top, size) {
 /**
  * Build the envelope page.
  * spec:       { size, widthMm?, heightMm?, recipient, sender, recipientCountryName?, senderCountryName?,
- *               logo?, fonts? }
+ *               logo?, images?, orderLine?, fonts? }
  *             recipient and sender: { name, line1, line2, postcode, city }
- *             logo:  { bytes, type: 'png'|'jpg', size: 'small'|'medium'|'large' }, drawn above the return address
+ *             images: [{ bytes, type: 'png'|'jpg', size, place: 'top-left'|'lower-left', name? }]: top-left ones in a row
+ *                    above the return address, lower-left ones in a row above La Poste's sorting strip
+ *             logo:  one image, the same as images: [{ ...logo, place: 'top-left' }]
+ *             orderLine: printed under the return address, e.g. 'Order 1234'
  *             fonts: { sender, recipient }, each { standard } or { bytes, name } (see embedChoice); Helvetica if absent
  * stampRects: where the stamps will go (from layoutStamps), so the text is placed clear of
  *             them. Text is never moved on top of a stamp: if it cannot fit, a problem is
@@ -215,20 +244,47 @@ export async function buildEnvelope(spec, stampRects = [], padMm = 2) {
   const stampLeft = Math.min(pw, ...stampRects.map(r => r.x));
   const stampBottom = Math.min(ph, ...stampRects.map(r => r.y));
 
-  // The user's logo, if any: top-left, left of the stamps. The return address goes under it.
-  let logoRect = null;
-  if (spec.logo && spec.logo.bytes) {
-    const l = await drawLogo(doc, page, spec.logo, margin, ph - margin, stampLeft - pad - margin);
-    if (l.problem) problems.push(l.problem); else logoRect = l.rect;
+  const images = [...(spec.logo && spec.logo.bytes ? [{ ...spec.logo, place: 'top-left' }] : []),
+    ...((spec.images || []).filter(im => im && im.bytes))];
+  const embedded = await embedImages(doc, images);
+  problems.push(...embedded.problems);
+  const top = embedded.items.filter(it => it.place !== 'lower-left');
+  const low = embedded.items.filter(it => it.place === 'lower-left');
+  const imageRects = [];
+  const drawRow = (row, y0) => row.forEach(b => {
+    page.drawImage(b.img, { x: b.x, y: y0, width: b.w, height: b.h });
+    imageRects.push({ x: b.x, y: y0, w: b.w, h: b.h });
+  });
+
+  // Top-left images: a row left of the stamps. The return address goes under it.
+  let topBottom = null;
+  if (top.length) {
+    const row = rowLayout(top, margin, stampLeft - pad - margin);
+    if (!row) problems.push('The images at the top do not fit beside the stamp. Use smaller images or a larger envelope.');
+    else {
+      const rowH = Math.max(...row.map(b => b.h));
+      row.forEach(b => drawRow([b], ph - margin - b.h));
+      topBottom = ph - margin - rowH;
+    }
   }
 
-  // Return address: top-left (under the logo), in the space left of the stamps.
+  // Return address: top-left (under the images), in the space left of the stamps.
   const senderLines = clean(senderFont, addressLines(spec.sender, spec.senderCountryName));
   const sSize = fitSize(senderFont, senderLines, stampLeft - pad - margin, SENDER_PT, SENDER_MIN_PT);
   let senderRect = null;
   if (sSize == null) problems.push('The return address does not fit beside the stamp. Use shorter lines or a larger envelope.');
-  else senderRect = drawBlock(page, senderFont, senderLines, margin, logoRect ? logoRect.y - LOGO_GAP_MM * MM : ph - margin, sSize);
-  const senderBottom = senderRect ? senderRect.y : (logoRect ? logoRect.y : ph);
+  else senderRect = drawBlock(page, senderFont, senderLines, margin, topBottom != null ? topBottom - LOGO_GAP_MM * MM : ph - margin, sSize);
+  let senderBottom = senderRect ? senderRect.y : (topBottom != null ? topBottom : ph);
+
+  // The order number, under the return address in the same font.
+  let orderRect = null;
+  const order = String(spec.orderLine || '').trim();
+  if (order) {
+    const [line] = clean(senderFont, [order]);
+    const oSize = fitSize(senderFont, [line], stampLeft - pad - margin, sSize || SENDER_PT, SENDER_MIN_PT);
+    if (oSize == null) problems.push('The order number does not fit beside the stamp. Use a shorter one or a larger envelope.');
+    else { orderRect = drawBlock(page, senderFont, [line], margin, senderBottom - 1.5 * MM, oSize); senderBottom = orderRect.y; }
+  }
 
   // Recipient: right part, below the stamps and the return address, above La Poste's sorting strip.
   const recLines = clean(recipientFont, addressLines(spec.recipient, spec.recipientCountryName));
@@ -250,10 +306,20 @@ export async function buildEnvelope(spec, stampRects = [], padMm = 2) {
     }
   }
 
+  // Lower-left images: a row in the free space under the return address, left of the recipient,
+  // sitting on La Poste's sorting strip.
+  if (low.length) {
+    const floor = BOTTOM_CLEAR_MM * MM;
+    const roomH = senderBottom - pad - floor;
+    const row = roomH > 0 && rowLayout(low, margin, recX - pad - margin, roomH);
+    if (!row) problems.push('The images at the lower left do not fit on this envelope. Use smaller images or a larger envelope.');
+    else drawRow(row, floor);
+  }
+
   const bytes = await doc.save({ useObjectStreams: false });
   return {
     bytes, pageWidth: pw, pageHeight: ph, size,
-    textRects: [logoRect, senderRect, recipientRect].filter(Boolean),
+    textRects: [...imageRects, senderRect, orderRect, recipientRect].filter(Boolean),
     problems, changedText, changedLines,
   };
 }
